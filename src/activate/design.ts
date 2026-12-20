@@ -2,7 +2,7 @@ import type { Branding, CardTheme } from "./types";
 import { loadImage, cover, canvasBlob } from "./images";
 export const DESIGN_VERSION = 11;
 export const QR_FREE_LAYOUT_VERSION = 11;
-export const PORTRAIT_MATTE_VERSION = 10;
+export { PORTRAIT_MATTE_VERSION } from "./matte-version";
 import { resolveBrand } from "./branding";
 export { resolveBrand };
 // Uploaded logos belong to the user's selection; automatic logos belong to a name.

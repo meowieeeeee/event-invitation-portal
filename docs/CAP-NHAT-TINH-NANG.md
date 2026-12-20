@@ -43,7 +43,7 @@ Prompt mới chỉ áp dụng khi tạo ảnh mới. Ghép lại bố cục khô
 1. [README](../README.md): chạy nhanh, cấu hình, tính năng, reset/clean.
 2. [Cài đặt chi tiết](HUONG-DAN-CAI-DAT.md): Node, Python, thư viện, model và xử lý lỗi thường gặp.
 3. [Đề xuất deploy](DE-XUAT-DEPLOY.md): VPS/Docker, API production, model CPU, volume SQLite và backup.
-4. [Excel mẫu](templates/mau-nhan-vien.xlsx): 5 người, hai địa điểm.
+4. [Excel mẫu](templates/mau-nhan-vien.xlsx): 5 người, hai cột mã nhân viên và họ tên.
 
 ## Kiểm tra và phạm vi bàn giao
 

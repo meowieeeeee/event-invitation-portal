@@ -38,10 +38,21 @@ def cutout(raw, session):
     coverage = np.asarray(alpha)
     if np.count_nonzero(coverage > 100) < coverage.size * 0.01:
         raise ValueError("EMPTY_MASK")
-    # Model probabilities near one must stay fully opaque; do not recolour skin/cloth interiors.
+    # U2-Net-P can assign mid-confidence alpha across an entire reaching hand.
+    # Recover skin only inside the predicted silhouette; leave its soft outline,
+    # finger gaps, hair and original transparent pixels untouched.
+    import cv2
+    source = np.asarray(image)
+    rgb = source[:, :, :3].astype(np.int16)
+    chroma = cv2.cvtColor(source[:, :, :3], cv2.COLOR_RGB2YCrCb)
+    # Chroma also includes shaded skin, avoiding speckled opacity on forearms.
+    skin = (chroma[:, :, 1] >= 132) & (chroma[:, :, 2] < 135) & (rgb[:, :, 0] > rgb[:, :, 1]) & (rgb[:, :, 1] > rgb[:, :, 2])
+    interior = cv2.erode((coverage >= 96).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    skin_core = skin & interior & (source[:, :, 3] == 255)
+    # Restore source RGB with opacity, so edge decontamination does not bleach skin.
     rgba = np.array(result)
     source = np.asarray(image)
-    solid = (coverage >= 250) & (source[:, :, 3] == 255)
+    solid = ((coverage >= 250) & (source[:, :, 3] == 255)) | skin_core
     rgba[solid, :3] = source[solid, :3]
     coverage = np.array(coverage)
     coverage[solid] = 255

@@ -138,7 +138,7 @@ export function createPortraitHandler(
       input.set("width", "768");
       input.set("height", "1024");
       if (seed !== null) input.set("seed", seed);
-      // Klein 4B supports four optional reference slots, all below 512px.
+      // Klein 4B supports four reference slots, all below 512px.
       for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) {
         const file = form.get(key);
         if (!file && key !== "input_image_0") continue;

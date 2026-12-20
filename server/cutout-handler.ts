@@ -1,3 +1,4 @@
+import { PORTRAIT_MATTE_VERSION } from "../src/activate/matte-version.ts";
 import { Readable } from "node:stream";
 import type { Plugin, PreviewServer, ViteDevServer } from "vite";
 import { CutoutError, CutoutPool, type Cutout, type CutoutPoolOptions } from "./cutout-worker.ts";
@@ -12,7 +13,7 @@ export function createCutoutHandler(run: (bytes: Uint8Array) => Promise<Cutout>,
       if (origin && origin !== new URL(request.url).origin) throw new CutoutError("Origin không được phép.", 403);
       if (request.method === "GET" && new URL(request.url).pathname === "/api/portrait/cutout/status" && ready) {
         await ready();
-        return Response.json({ ready: true, model: "u2netp", faceDetector: "yunet-2023mar", matteVersion: 10 }, { headers });
+        return Response.json({ ready: true, model: "u2netp", faceDetector: "yunet-2023mar", matteVersion: PORTRAIT_MATTE_VERSION }, { headers });
       }
       if (request.method !== "POST") throw new CutoutError("Chỉ nhận yêu cầu POST.", 405);
       if (!/^image\/(png|jpeg)$/.test(request.headers.get("content-type") ?? "")) throw new CutoutError("Chọn ảnh PNG hoặc JPG để tách nền.", 415);
@@ -36,7 +37,7 @@ export function createCutoutHandler(run: (bytes: Uint8Array) => Promise<Cutout>,
         return Response.json({ face: result.face, count: result.count }, { headers });
       }
       const result = await run(bytes);
-      return new Response(new Uint8Array(result.bytes), { headers: { ...headers, "Content-Type": "image/png", "X-Portrait-Matte": "u2netp-v10", "X-Cutout-Ms": String(result.elapsedMs) } });
+      return new Response(new Uint8Array(result.bytes), { headers: { ...headers, "Content-Type": "image/png", "X-Portrait-Matte": `u2netp-v${PORTRAIT_MATTE_VERSION}`, "X-Cutout-Ms": String(result.elapsedMs) } });
     } catch (error) {
       if (error instanceof BusyError)
         return Response.json({ error: error.message, code: error.code }, { status: 429, headers: { ...headers, "Retry-After": String(error.retryAfterSec) } });
