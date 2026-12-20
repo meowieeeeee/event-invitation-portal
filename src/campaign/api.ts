@@ -1,16 +1,21 @@
+import { PORTRAIT_MATTE_VERSION } from "../activate/design";
+import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import type { EventLocation } from "./locations";
 import { rawDataCall } from "../activate/data-client";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
 import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
 
 const repairs = new Map<string, Promise<EmployeeInvitation>>();
+const needsMatteRepair = (record: EmployeeInvitation) => !!record.portraitSource && (record.portraitMatteVersion ?? 0) < PORTRAIT_MATTE_VERSION;
 async function invitation(id: string) {
   const record = await rawDataCall<(EmployeeInvitation & { _version: number }) | undefined>("invitations/get", { id });
-  if (!record?.campaign || record.campaign.version >= CAMPAIGN_COMPOSITION_VERSION || !record.portrait) return record;
+  if (!record?.campaign || (record.campaign.version >= CAMPAIGN_COMPOSITION_VERSION && !needsMatteRepair(record)) || !record.portrait) return record;
   const key = `${id}:${record._version}`;
   if (!repairs.has(key)) repairs.set(key, (async () => {
-    const { card } = await composeInvitation({ location: record.campaign!.location, name: record.name, agencyName: record.agency, agencyCode: record.campaign!.agencyCode, portrait: record.portrait! });
-    const result = await rawDataCall<{ record: EmployeeInvitation }>("campaign/recompose", { id, version: record._version, compositionVersion: CAMPAIGN_COMPOSITION_VERSION, card });
+    const repairMatte = needsMatteRepair(record);
+    const portrait = repairMatte ? await cutoutGeneratedPortrait(record.portraitSource!) : record.portrait!;
+    const { card } = await composeInvitation({ location: record.campaign!.location, name: record.name, agencyName: record.agency, agencyCode: record.campaign!.agencyCode, portrait });
+    const result = await rawDataCall<{ record: EmployeeInvitation }>("campaign/recompose", { id, version: record._version, compositionVersion: CAMPAIGN_COMPOSITION_VERSION, card, ...(repairMatte ? { portrait, matteVersion: PORTRAIT_MATTE_VERSION } : {}) });
     return result.record;
   })().catch(() => record).finally(() => repairs.delete(key)));
   return repairs.get(key)!;
@@ -40,7 +45,7 @@ export const portal = {
   select: (employeeId: string, invitationId: string) => rawDataCall("employees/select", { employeeId, invitationId }),
   images: async (employeeId: string) => {
     const images = await rawDataCall<EmployeeInvitation[]>("employees/images", { employeeId });
-    return Promise.all(images.map(image => image.campaign && image.campaign.version < CAMPAIGN_COMPOSITION_VERSION ? invitation(image.id).then(updated => updated ?? image) : image));
+    return Promise.all(images.map(image => image.campaign && (image.campaign.version < CAMPAIGN_COMPOSITION_VERSION || needsMatteRepair(image)) ? invitation(image.id).then(updated => updated ?? image) : image));
   },
   reserve: (employeeId: string, requestId: string, registration: { name: string; agencyName: string; agencyCode: string; location: EventLocation }) => rawDataCall<{ attempt: GenerationAttempt; reused: boolean; employee: Employee }>("attempts/reserve", { employeeId, requestId, registration }),
   renew: (id: string) => rawDataCall("attempts/renew", { id }),

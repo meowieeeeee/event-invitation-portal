@@ -36,9 +36,10 @@ async function employee(page: Page, code: string) {
   await page.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.getByLabel("Tên của bạn", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: "Đà Lạt", exact: true }).check();
 }
 
-test("Đăng nhập dashboard từ env, import 5 người/2 địa điểm, kiểm tra file lỗi, lọc và giữ phiên", async ({ page }) => {
+test("Đăng nhập dashboard, import hai cột, danh sách không có địa điểm, kiểm tra lỗi và giữ phiên", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/dashboard"); await capture(page, "dashboard-login-desktop");
   await page.getByLabel("Tài khoản", { exact: true }).fill("manulife");
@@ -47,24 +48,28 @@ test("Đăng nhập dashboard từ env, import 5 người/2 địa điểm, ki�
   await expect(page.getByRole("alert")).toContainText("chưa đúng");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  const templateDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Tải file mẫu (5 người)" }).click();
+  const template = new ExcelJS.Workbook();
+  await template.xlsx.load(await readFile((await (await templateDownload).path())!));
+  expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten"]);
   await importSample(page); await capture(page, "dashboard-desktop");
-  await page.getByLabel("Lọc địa điểm", { exact: true }).selectOption("halong");
-  await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(2);
-  await page.getByLabel("Lọc địa điểm", { exact: true }).selectOption("all");
+  await expect(page.getByLabel("Lọc địa điểm", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".campaign-employee-table").getByRole("columnheader", { name: "Địa điểm", exact: true })).toHaveCount(0);
   await page.getByLabel("Tìm nhân viên", { exact: true }).fill("ngoc linh");
   await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(1);
   await page.getByLabel("Tìm nhân viên", { exact: true }).fill("");
   await page.reload(); await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(5);
   for (const width of [390, 320]) { await page.setViewportSize({ width, height: 844 }); await capture(page, `dashboard-${width}`); }
   const wb = new ExcelJS.Workbook(), sheet = wb.addWorksheet("Nhan vien");
-  sheet.addRow(["ma_nhan_vien", "ho_ten", "dia_diem"]); sheet.addRow(["BAD001", "Địa điểm sai", "Hà Nội"]);
-  await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles({ name: "dia-diem-sai.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(await wb.xlsx.writeBuffer()) });
-  await expect(page.getByText("Địa điểm cần là Đà Lạt hoặc Hạ Long", { exact: true })).toBeVisible();
+  sheet.addRow(["ma_nhan_vien", "ho_ten"]); sheet.addRow(["BAD001", ""]);
+  await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles({ name: "thieu-ten.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(await wb.xlsx.writeBuffer()) });
+  await expect(page.locator(".dashboard-invalid")).toContainText("Họ tên");
   await expect(page.getByRole("button", { name: "Import 0 nhân viên", exact: true })).toBeDisabled();
   await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(5);
 });
 
-for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as const) test(`Nhận thư mời ${location}: mã đại lý riêng, 3 ảnh tham chiếu, ảnh/PNG đúng nền và dashboard cập nhật`, async ({ page, browser }) => {
+for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as const) test(`Nhận thư mời ${location}: mã đại lý riêng, 4 ảnh tham chiếu, ảnh/PNG đúng nền và dashboard cập nhật`, async ({ page, browser }) => {
   await admin(page); await importSample(page);
   const context = await browser.newContext({ viewport: { width: 430, height: 929 } });
   try {
@@ -94,14 +99,17 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     await guest.getByRole("radio", { name: /^Better:/ }).check();
     const locations = guest.getByRole("group", { name: "Địa điểm" }).getByRole("radio");
     await expect(locations).toHaveCount(2);
-    await expect(guest.getByRole("radio", { name: location === "dalat" ? "Đà Lạt" : "Hạ Long", exact: true })).toBeChecked();
+    await expect(guest.locator('input[name="campaign-location"]:checked')).toHaveCount(0);
+    await guest.getByRole("radio", { name: location === "dalat" ? "Đà Lạt" : "Hạ Long", exact: true }).check();
     await guest.getByLabel("Ảnh của bạn", { exact: true }).setInputFiles("public/demo/portrait-2.png");
     for (const [width, height] of [[430, 929], [390, 844], [320, 844]]) { await guest.setViewportSize({ width, height }); await capture(guest, `recipient-form-${width}`); }
     await guest.getByRole("button", { name: "Nhận thư mời", exact: true }).click();
     await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
     expect(calls).toBe(1);
     for (const key of ["input_image_0", "input_image_1", "input_image_2"]) expect(forms[0].get(key)).toBeInstanceOf(Blob);
-    expect(forms[0].get("input_image_3")).toBeNull();
+    expect(forms[0].get("input_image_3")).toBeInstanceOf(Blob);
+    expect((forms[0].get("input_image_3") as File).name).toBe("better-hand-detail.png");
+    expect((forms[0].get("input_image_3") as Blob).size).not.toBe((forms[0].get("input_image_2") as Blob).size);
     expect((forms[0].get("input_image_2") as File).name).toBe("better.png");
     const fabric = Buffer.from(await (forms[0].get("input_image_1") as Blob).arrayBuffer());
     // A torso swatch is tall/narrow; the old full shirt includes both flat
@@ -109,7 +117,8 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     expect(fabric.readUInt32BE(16) / fabric.readUInt32BE(20)).toBeLessThan(.7);
     expect((forms[0].get("input_image_0") as Blob).size).not.toBe((await readFile("public/demo/portrait-2.png")).length);
     expect(String(forms[0].get("prompt"))).toContain("ONLY source of identity");
-    expect(String(forms[0].get("prompt"))).toContain("green short-sleeved");
+    expect(forms[0].get("model")).toBe("@cf/black-forest-labs/flux-2-klein-4b");
+    expect(String(forms[0].get("prompt")).toLowerCase()).toContain("green short-sleeved");
     expect(String(forms[0].get("prompt"))).not.toContain("Phan Thị Mỹ Tâm");
     const saved = await guest.evaluate(async () => {
       const { portal } = await import("/src/campaign/api.ts");
@@ -177,8 +186,10 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
       for (const size of [{ width: 360, height: 640 }, { width: 1440, height: 900 }]) {
         await guest.setViewportSize(size);
         for (const selector of [".campaign-result-preview img", ".campaign-download", ".recipient-strip"]) {
-          const box = (await guest.locator(selector).boundingBox())!;
-          expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+          for (const element of await guest.locator(selector).all()) {
+            const box = (await element.boundingBox())!;
+            expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+          }
         }
         expect(await guest.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(size.height);
       }
@@ -235,12 +246,13 @@ test("Tên dài, nội dung tên/đại lý trên canvas không thêm Anh/Chị;
   expect(result.texts).toEqual(["Nguyễn Thị Hoàng Anh Ánh Dương", "HCMC | 000123"]);
 
   for (const prompt of result.prompts) {
-    expect(prompt.length).toBeLessThanOrEqual(4000); expect(prompt).not.toContain("Image 3");
+    expect(prompt.length).toBeLessThanOrEqual(4000); expect(prompt).toContain("Image 3");
+    expect(prompt).toContain("render it ONCE");
     expect(prompt).toContain("LEFT hand resting ON THE HIP"); expect(prompt).not.toContain("left arm rests down");
     expect(prompt).toContain("FIVE anatomical digits");
-    expect(prompt).toContain("Bare eyes stay bare"); expect(prompt).toContain("FRONT-FACING");
-    expect(prompt).toContain("DIRECTLY INTO THE CAMERA"); expect(prompt).toContain("Gently lift a lowered chin");
-    expect(prompt).not.toContain("Retain the original head tilt"); expect(prompt).not.toContain("keep its original angle");
+    expect(prompt).toContain("Bare eyes stay bare"); expect(prompt).toContain("EXACT expression");
+    expect(prompt).toContain("same visible teeth"); expect(prompt).toContain("never straighten");
+    expect(prompt).not.toContain("Retain the original head tilt"); expect(prompt).not.toContain("Gently lift a lowered chin");
     expect(prompt).not.toContain("85mm"); expect(prompt).toContain("both mandatory");
     expect(prompt).toContain("ONLY that hand rests there"); expect(prompt).toContain("upper-chest or shoulder height");
     expect(prompt).not.toContain("Identity has priority over pose");
@@ -251,8 +263,15 @@ test("Tên dài, nội dung tên/đại lý trên canvas không thêm Anh/Chị;
   }
   expect(result.prompts[0]).toContain("Required pose: STRONGER");
   expect(result.prompts[1]).toContain("Required pose: FASTER");
+  expect(result.prompts[1]).toContain("Match the Faster v1 reference");
+  expect(result.prompts[1]).toContain("four distinct rounded knuckles");
+  expect(result.prompts[1]).toContain("ONE separate opposable THUMB");
+  expect(result.prompts[1]).not.toContain("UNDERNEATH the four curled fingers");
   expect(result.prompts[2]).toContain("Required pose: BETTER");
   expect(result.prompts[2]).toContain("ONLY the INDEX finger");
+  expect(result.prompts[2]).toContain("THREE distinct folded-finger contours");
+  expect(result.prompts[2]).toContain("one separate bent THUMB");
+  expect(result.prompts[2]).toContain("do not hide the little finger behind the thumb");
   expect(result.black).toBeGreaterThan(1000); expect(result.blackCleared).toBe(result.black);
   expect(result.coloured).toBeGreaterThan(1000); expect(result.colouredKept).toBe(result.coloured);
 });
@@ -342,7 +361,7 @@ for (const oldVersion of [1, 2]) test(`Mở thiệp v${oldVersion} tự cập nh
   const before = await page.evaluate(async version => {
     const { portal } = await import("/src/campaign/api.ts"), { rawDataCall } = await import("/src/activate/data-client.ts"), { CAMPAIGN } = await import("/src/activate/types.ts");
     const person = (await portal.session()).employee!, portrait = await (await fetch("/nhan-thu-moi/avatar.png")).blob();
-    const { attempt } = await portal.reserve(person.id, crypto.randomUUID(), { name: "Tên giữ nguyên", agencyName: "HCMC", agencyCode: "123456" });
+    const { attempt } = await portal.reserve(person.id, crypto.randomUUID(), { name: "Tên giữ nguyên", agencyName: "HCMC", agencyCode: "123456", location: "dalat" });
     await portal.complete(attempt.id, { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: crypto.randomUUID(), name: "Tên giữ nguyên", agency: "HCMC", campaign: { location: "dalat", agencyCode: "123456", version }, original: portrait, portraitSource: portrait, portrait, preview: portrait, background: portrait, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "stronger", outfit: "custom", model: "demo", seed: 1, palette: [] }, rsvp: "pending", createdAt: 10, updatedAt: 10 });
     const saved = await rawDataCall("invitations/get", { id: attempt.invitationId });
     return { employee: await portal.employee(person.id), issuedAt: saved.issued.issuedAt };

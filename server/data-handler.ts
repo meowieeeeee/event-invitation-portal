@@ -93,7 +93,6 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
       } else input = JSON.parse(new TextDecoder().decode(bytes));
       const args = await decode(input, form, db, new Map());
       if (!(testMode && operation.startsWith("test/"))) auth?.authorize(request, operation, db, args);
-      if (auth && operation === "employees/import") args.requireLocation = true;
       const value = storeService(db, operation, args, testMode);
       return Response.json({ value: value ?? null }, { headers });
     } catch (error) {

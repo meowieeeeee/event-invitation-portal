@@ -39,7 +39,7 @@ test("Tài khoản được kiểm tra phía server; cookie HttpOnly, thu hồi 
   } finally { db.close(); }
 });
 
-test("Import bắt buộc địa điểm hợp lệ; nhân viên dùng password chung, không đọc/sửa người khác hoặc import", async () => {
+test("Import không bắt buộc địa điểm; nhân viên dùng password chung, không đọc/sửa người khác hoặc import", async () => {
   const { db, call, login } = create();
   try {
     const admin = await login();
@@ -49,10 +49,11 @@ test("Import bắt buộc địa điểm hợp lệ; nhân viên dùng password 
       { row: 4, code: "00003", name: "Sai địa điểm", location: "Hà Nội" },
       { row: 5, code: "00004", name: "Thiếu địa điểm" },
     ] }, admin);
-    const batch = (await response.json()).value; expect(batch.inserted).toBe(2); expect(batch.invalid).toBe(2);
+    const batch = (await response.json()).value; expect(batch.inserted).toBe(3); expect(batch.invalid).toBe(1);
     const people = storeService(db, "employees/dashboard").employees;
     const first = people.find((person: any) => person.code === "00001"), second = people.find((person: any) => person.code === "00002");
     expect(first.location).toBe("dalat"); expect(second.location).toBe("halong");
+    expect(people.find((person: any) => person.code === "00004").location).toBeUndefined();
     const old = { ...first, id: "legacy-person", code: "OLD001", name: "Tên cũ giữ nguyên", generated: 2, location: undefined };
     db.put("employees", old);
     const supplementation = await call("/api/data/employees/import", { rows: [{ code: "OLD001", name: "Tên trong file mới", location: "Hạ Long" }] }, admin);
@@ -125,6 +126,15 @@ test("Cập nhật bố cục thiệp cũ giữ nguyên nguồn, lượt, trạn
     expect(after.original).toEqual(old); expect(after.portraitSource).toEqual(old); expect(after.portrait).toEqual(old); expect(after.selection).toEqual(before.selection);
     expect(db.get("employees", person.id)).toEqual(employeeBefore);
     expect(storeService(db, "campaign/recompose", args).saved).toBe(false);
+    // Repair an old matte on an already-current layout without regenerating AI or charging quota.
+    const repaired = storeService(db, "campaign/recompose", { ...args, version: after._version, portrait: replacement, matteVersion: 11 });
+    expect(repaired.saved).toBe(true);
+    const fixed = db.get("invitations", before.id);
+    expect(fixed.portrait).toEqual(replacement); expect(fixed.issued.portrait).toEqual(replacement);
+    expect(fixed.portraitMatteVersion).toBe(11); expect(fixed.original).toEqual(old); expect(fixed.portraitSource).toEqual(old);
+    expect(fixed.selection).toEqual(before.selection); expect(fixed.issued.issuedAt).toBe(before.issued.issuedAt);
+    expect(db.get("employees", person.id)).toEqual(employeeBefore);
+    expect(storeService(db, "campaign/recompose", { ...args, version: fixed._version, portrait: replacement, matteVersion: 11 }).saved).toBe(false);
   } finally { db.close(); }
 });
 
@@ -132,12 +142,12 @@ test("Relay chuyển đúng 4 ảnh nhỏ tới Klein 4B và từ chối ảnh t
   const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
   let calls = 0;
   const handle = createPortraitHandler(async (_url, options) => {
-    calls++; const form = options!.body as FormData;
+    calls++; expect(String(_url)).toContain("/flux-2-klein-4b"); const form = options!.body as FormData;
     for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) expect(form.get(key)).toBeInstanceOf(Blob);
     expect(form.get("width")).toBe("768"); expect(form.get("height")).toBe("1024");
     return Response.json({ success: true, result: { image: pixel.toString("base64") } });
   }, { account: "a".repeat(32), token: "local-test-token-never-sent" });
-  const form = new FormData(); form.set("prompt", "Corporate portrait");
+  const form = new FormData(); form.set("model", "@cf/black-forest-labs/flux-2-klein-4b"); form.set("prompt", "Corporate portrait");
   for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) form.set(key, new Blob([pixel], { type: "image/png" }), `${key}.png`);
   const response = await handle(new Request("http://test.local/api/portrait/generate", { method: "POST", body: form }));
   expect(response.status).toBe(200); expect(calls).toBe(1);

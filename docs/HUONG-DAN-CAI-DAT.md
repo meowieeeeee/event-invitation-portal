@@ -133,8 +133,8 @@ npm run dev -- --port 5173 --strictPort
 
 Giữ terminal này mở và truy cập **http://127.0.0.1:5173**.
 
-- **Quản trị viên:** vào `/dashboard`, đăng nhập `manulife` / `Manulife1` theo env. Import ba cột `ma_nhan_vien`, `ho_ten`, `dia_diem`; địa điểm Đà Lạt hoặc Hạ Long. File mẫu có 5 người.
-- **Nhân viên:** vào `/`, đăng nhập bằng mã nhân viên đã import và cùng mật khẩu `ADMIN_PASSWORD`. Điền tên, tên đại lý, mã đại lý riêng, tải chân dung rồi bấm **Nhận thư mời**. Thiệp được ghép theo địa điểm trong danh sách.
+- **Quản trị viên:** vào `/dashboard`, đăng nhập `manulife` / `Manulife1` theo env. Import hai cột `ma_nhan_vien`, `ho_ten`. File mẫu có 5 người.
+- **Nhân viên:** vào `/`, đăng nhập bằng mã nhân viên đã import và cùng mật khẩu `ADMIN_PASSWORD`. Điền tên, tên đại lý, mã đại lý riêng, tải chân dung rồi bấm **Nhận thư mời**. Nhân viên chọn Đà Lạt hoặc Hạ Long trên form; thiệp được ghép theo lựa chọn này.
 - File mẫu: [mau-nhan-vien.xlsx](templates/mau-nhan-vien.xlsx). Giao diện quản trị cũng có nút tải mẫu.
 
 Sau khi đăng nhập, kiểm tra bộ tách nền bằng cách mở URL này trong cùng trình duyệt:

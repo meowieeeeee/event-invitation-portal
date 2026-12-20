@@ -5,7 +5,7 @@
 - [Cài đặt chi tiết](docs/HUONG-DAN-CAI-DAT.md)
 - [Đề xuất triển khai production](docs/DE-XUAT-DEPLOY.md)
 - [Tính năng và thay đổi của bản bàn giao](docs/CAP-NHAT-TINH-NANG.md)
-- [Excel mẫu: 5 nhân viên, 2 địa điểm](docs/templates/mau-nhan-vien.xlsx)
+- [Excel mẫu: 5 nhân viên, 2 cột](docs/templates/mau-nhan-vien.xlsx)
 
 ## Cài và chạy local
 
@@ -51,9 +51,9 @@ Trang nhân viên không có liên kết quản trị; truy cập `/dashboard` t
 
 ## Import và nhận thư mời
 
-Excel cần ba cột `ma_nhan_vien`, `ho_ten`, `dia_diem`; hỗ trợ tiêu đề tiếng Việt tương ứng. Mẫu có ML001–ML005. Chỉ nhận Đà Lạt/Hạ Long, file tối đa 5 MB và 10.000 dòng; giữ mã dạng Text để bảo toàn số 0 đầu.
+Excel cần hai cột `ma_nhan_vien`, `ho_ten`; hỗ trợ tiêu đề tiếng Việt tương ứng. Mẫu có ML001–ML005. File tối đa 5 MB và 10.000 dòng; giữ mã dạng Text để bảo toàn số 0 đầu.
 
-Mã nhân viên dùng đăng nhập, độc lập với mã đại lý nhập trên form. Địa điểm lấy từ danh sách import. Import lại không ghi đè ảnh/lượt/thông tin đã đăng ký; chỉ bổ sung địa điểm nếu hồ sơ đang thiếu.
+Mã nhân viên dùng đăng nhập, độc lập với mã đại lý nhập trên form. Nhân viên chọn Đà Lạt/Hạ Long trên form nhận thư mời. Import lại không ghi đè ảnh/lượt/thông tin đã đăng ký.
 
 1. Nhân viên điền tên, tên đại lý, mã đại lý và upload JPG/PNG tối đa 5 MB, 40 megapixel.
 2. Server xác thực lượt tạo, tìm mặt và chuẩn bị ảnh tham chiếu. Ảnh không có mặt rõ hoặc có nhiều mặt bị từ chối.

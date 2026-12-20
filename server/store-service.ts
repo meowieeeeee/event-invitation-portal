@@ -1,3 +1,4 @@
+import { PORTRAIT_MATTE_VERSION } from "../src/activate/matte-version.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { SqliteStore, StoreError, type StoreName } from "./sqlite-store.ts";
 import { CAMPAIGN, type LedState } from "../src/activate/types.ts";
@@ -157,11 +158,14 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
       case "campaign/recompose": {
         const current = get("invitations", args.id);
         if (!current?.campaign) return fail("Không tìm thấy thiệp sự kiện.", 404);
-        if (current._version !== args.version || current.campaign.version >= CAMPAIGN_COMPOSITION_VERSION) return { saved: false, record: current };
+        const repairMatte = !!current.portraitSource && (current.portraitMatteVersion ?? 0) < PORTRAIT_MATTE_VERSION && args.matteVersion === PORTRAIT_MATTE_VERSION;
+        if (current._version !== args.version || (current.campaign.version >= CAMPAIGN_COMPOSITION_VERSION && !repairMatte)) return { saved: false, record: current };
+        if (repairMatte && (!args.portrait?.size || args.portrait.type !== "image/png")) return fail("Chân dung tách nền chưa hợp lệ.");
         if (args.compositionVersion !== CAMPAIGN_COMPOSITION_VERSION || !args.card?.size || args.card.type !== "image/png") return fail("Bố cục thiệp chưa hợp lệ.");
-        // Pixel-only repair: never change identity, portrait, receipt, quota or selection.
-        const next = { ...current, campaign: { ...current.campaign, version: CAMPAIGN_COMPOSITION_VERSION }, layoutVersion: CAMPAIGN_LAYOUT_VERSION, preview: args.card,
-          issued: current.issued ? { ...current.issued, card: args.card, layoutVersion: CAMPAIGN_LAYOUT_VERSION } : undefined };
+        // Rebuild only derived pixels; retain source identity, receipt, quota and selection.
+        const matte = repairMatte ? { portrait: args.portrait, portraitMatteVersion: PORTRAIT_MATTE_VERSION } : {};
+        const next = { ...current, ...matte, campaign: { ...current.campaign, version: CAMPAIGN_COMPOSITION_VERSION }, layoutVersion: CAMPAIGN_LAYOUT_VERSION, preview: args.card,
+          issued: current.issued ? { ...current.issued, ...matte, card: args.card, layoutVersion: CAMPAIGN_LAYOUT_VERSION } : undefined };
         return { saved: true, record: put("invitations", next) };
       }
       case "invitations/find": return db.all("invitations", "AND code=?", [args.code])[0];

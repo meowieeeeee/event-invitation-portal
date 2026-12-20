@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Download, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
+import { ArrowDown, Download, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
 import { validateImage } from "../activate/images";
 import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
@@ -21,7 +21,14 @@ import { canSaveToPhotos, saveInvitation } from "./save-invitation";
 import "./campaign.css";
 
 export function CampaignFrame({ children, login = false }: { children: ReactNode; login?: boolean }) {
-  return <main className={`campaign-screen ${login ? "campaign-login" : ""}`}><section className="campaign-stage" style={{ backgroundImage: `url("${CAMPAIGN_ASSETS.background}")` }}>
+  return <main className={`campaign-screen ${login ? "campaign-login" : ""}`}><section className="campaign-stage">
+    <header className="campaign-hero">
+      <img src={CAMPAIGN_ASSETS.background} alt="Manulife · Kỷ nguyên xanh · Stronger Faster Better" fetchPriority="high" />
+      <button type="button" className="campaign-scroll" onClick={event => {
+        const form = event.currentTarget.closest(".campaign-stage")?.querySelector(".campaign-form");
+        form?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
+      }}> {login ? "Đăng nhập nhận thư mời" : "Tạo thư mời của bạn"}<ArrowDown size={16} aria-hidden="true" /></button>
+    </header>
     <span className="visually-hidden">Manulife · Kỷ nguyên xanh · Stronger Faster Better</span>
     {children}
   </section></main>;

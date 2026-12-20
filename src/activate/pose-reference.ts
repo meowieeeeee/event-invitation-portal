@@ -9,7 +9,7 @@ const assets: Record<GenerationPose, string> = {
 const cache: Partial<Record<GenerationPose, Promise<{ pose: Blob; hand: Blob }>>> = {};
 // Normalized regions include the complete active hand and wrist, not the face.
 const handRegions: Record<GenerationPose, [number,number,number,number]> = {
-  stronger: [.02, .01, .29, .45], faster: [.18, .25, .36, .34], better: [.10, 0, .35, .50],
+  stronger: [.03, .025, .21, .32], faster: [.20, .27, .31, .28], better: [.12, .015, .27, .49],
 };
 
 /** Photographic hand anatomy and arm geometry; these references contain no face. */
