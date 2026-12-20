@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { SqliteStore, StoreError } from "./sqlite-store.ts";
 import { CAMPAIGN } from "../src/activate/types.ts";
+import { withLimit } from "./generation-limit.ts";
 
 export type PortalCredentials = { username?: string; password?: string };
 type Session = { role: "admin" | "employee"; employeeId?: string; expires: number };
@@ -32,7 +33,7 @@ export class PortalAuth {
     const path = new URL(request.url).pathname;
     if (path === "/api/auth/session" && request.method === "GET") {
       const employee = this.session(request, "employee");
-      return Response.json({ admin: !!this.session(request, "admin"), employee: employee ? db.get("employees", employee.employeeId!) : undefined }, { headers });
+      return Response.json({ admin: !!this.session(request, "admin"), employee: employee ? withLimit(db, db.get("employees", employee.employeeId!)) : undefined }, { headers });
     }
     if (request.method !== "POST") throw new StoreError("Phương thức chưa hợp lệ.", 405);
     const reader = request.body?.getReader(), chunks: Uint8Array[] = [];
@@ -73,7 +74,7 @@ export class PortalAuth {
     const token = randomBytes(32).toString("base64url");
     this.sessions.set(token, { role, employeeId: employee?.id, expires: Date.now() + ttl });
     headers.set("Set-Cookie", this.cookie(request, role, token, ttl / 1000));
-    return Response.json({ admin: role === "admin", employee }, { headers });
+    return Response.json({ admin: role === "admin", employee: withLimit(db, employee) }, { headers });
   }
   authorize(request: Request, operation: string, db: SqliteStore, args?: any) {
     if (operation === "status" || operation === "configuration/get") return;

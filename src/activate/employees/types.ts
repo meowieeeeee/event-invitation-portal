@@ -2,6 +2,8 @@ import type { ConceptId, GenerationPose, Invite } from "../types";
 import type { EventLocation } from "../../campaign/locations";
 
 export const GENERATION_LIMIT = 5;
+/** Upper bound an admin can set, globally or per employee. */
+export const MAX_GENERATION_LIMIT = 50;
 export const GENERATION_LEASE_MS = 5 * 60_000;
 export type EmployeePreferences = {
   concept: ConceptId;
@@ -21,6 +23,10 @@ export type Employee = {
   receivedAt?: number;
   generated: number;
   pending: number;
+  /** Admin override for this employee; absent = event default. */
+  generationLimit?: number;
+  /** Effective limit, computed by the server in responses (not stored). */
+  limit?: number;
   selectedId?: string;
   preferences?: EmployeePreferences;
   rsvp: "pending" | "yes" | "no";
@@ -58,5 +64,7 @@ export type DashboardSnapshot = {
   attempts: GenerationAttempt[];
   imports: EmployeeImport[];
   legacyArchives?: number;
+  /** Event default number of images per employee. */
+  generationLimit: number;
 };
 export type EmployeeInvitation = Invite & { employeeId: string };

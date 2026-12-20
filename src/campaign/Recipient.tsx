@@ -136,7 +136,7 @@ export default function Recipient() {
       </div><button className="campaign-submit" disabled={signingIn}>{signingIn ? "Đang đăng nhập…" : "Đăng nhập"}</button>
     </form>
   </CampaignFrame>;
-  const remaining = Math.max(0, GENERATION_LIMIT - employee.generated - employee.pending);
+  const limit = employee.limit ?? GENERATION_LIMIT, remaining = Math.max(0, limit - employee.generated - employee.pending);
   if (showResult && card?.preview) return <main className="campaign-screen campaign-result-screen"><section className="campaign-result">
     <h1 className="visually-hidden">Thư mời của {card.name}</h1>
     <div className="campaign-result-preview"><ImagePreview blob={card.preview} alt={`Thư mời ${card.name}${card.campaign ? ` · ${LOCATIONS[card.campaign.location].label}` : ""}`} /></div>
@@ -172,7 +172,7 @@ export default function Recipient() {
 
         {error && <p className="campaign-error" role="alert">{error}</p>}
         {employee.pending > 0 && !busy && <p className="campaign-feedback" role="status">Ảnh đang được tạo ở phiên khác. Hãy chờ hoàn tất.</p>}
-        {employee.generated >= GENERATION_LIMIT && <p className="campaign-feedback">Bạn đã dùng đủ 5 lượt tạo ảnh.</p>}
+        {employee.generated >= limit && <p className="campaign-feedback">Bạn đã hết lượt tạo ảnh ({employee.generated}/{limit}).</p>}
       </div>
       <button className="campaign-submit" disabled={busy || checkingImage || !original || !location || remaining <= 0}>{busy ? <><LoaderCircle size={18} className="spin" />Đang tạo thư mời…</> : "Nhận thư mời"}</button>
       {status && <p className="campaign-progress" role="status" aria-live="polite">{status}</p>}

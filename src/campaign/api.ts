@@ -31,6 +31,9 @@ export const portal = {
   login: (role: "admin" | "employee", username: string, password: string) => authRequest(role, { username, password }),
   logout: (role: "admin" | "employee") => authRequest("logout", { role }),
   dashboard: () => rawDataCall<DashboardSnapshot>("employees/dashboard"),
+  setDefaultLimit: (limit: number) => rawDataCall<number>("settings/generation-limit", { limit }),
+  /** `null` returns the employee to the event default. */
+  setEmployeeLimit: (employeeId: string, limit: number | null) => rawDataCall<Employee>("employees/limit", { employeeId, limit }),
   import: (rows: ImportRow[], filename: string) => rawDataCall<EmployeeImport>("employees/import", { rows, filename }),
   employee: async (id: string) => (await rawDataCall<{ employee: Employee }>("employees/snapshot", { id })).employee,
   invitation,

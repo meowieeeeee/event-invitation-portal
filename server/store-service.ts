@@ -2,11 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { SqliteStore, StoreError, type StoreName } from "./sqlite-store.ts";
 import { CAMPAIGN, type LedState } from "../src/activate/types.ts";
 import { normalizeAI, DEFAULT_AI } from "../src/activate/concepts.ts";
-import { GENERATION_LIMIT, GENERATION_LEASE_MS, type Employee, type GenerationAttempt, type EmployeeInvitation, type ImportRow } from "../src/activate/employees/types.ts";
+import { GENERATION_LEASE_MS, MAX_GENERATION_LIMIT, type Employee, type GenerationAttempt, type EmployeeInvitation, type ImportRow } from "../src/activate/employees/types.ts";
 import { publishReady } from "../src/activate/publication.ts";
 import { enqueueLedState, advanceLedState, LED_QUEUE_DELAY } from "../src/activate/led-state.ts";
 import { normalizeLocation } from "../src/campaign/locations.ts";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION } from "../src/campaign/layout.ts";
+import { LIMIT_SETTING, defaultLimit, limitOf, withLimit } from "./generation-limit.ts";
 
 const codeOf = (value: string) => value.normalize("NFKC").trim().toLocaleUpperCase("vi");
 const validate = (code: string, name: string) => !code || !/^[\p{L}\p{N}_.-]{1,64}$/u.test(code) || !name || name.length > 160;
@@ -60,17 +61,17 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         put("imports", summary); return summary;
       }
       case "employees/find": return db.all("employees", "AND event_id=? AND code=?", [CAMPAIGN.id, codeOf(String(args.code ?? ""))])[0];
-      case "employees/get": { const value = get("employees", args.id); return value?.eventId === CAMPAIGN.id ? value : undefined; }
+      case "employees/get": { const value = get("employees", args.id); return value?.eventId === CAMPAIGN.id ? withLimit(db, value) : undefined; }
       case "employees/recover": recover(testMode && typeof args.now === "number" ? args.now : Date.now()); return;
       case "employees/snapshot": {
         recover(); const value = get("employees", args.id);
-        return { employee: value?.eventId === CAMPAIGN.id ? value : undefined, attempts: db.all("attempts", "AND employee_id=? ORDER BY created_at DESC", [args.id]) };
+        return { employee: value?.eventId === CAMPAIGN.id ? withLimit(db, value) : undefined, attempts: db.all("attempts", "AND employee_id=? ORDER BY created_at DESC", [args.id]) };
       }
       case "employees/dashboard": {
         recover();
-        const employees = db.all<Employee>("employees", "AND event_id=?", [CAMPAIGN.id]).sort((a,b) => a.code.localeCompare(b.code, "vi", { numeric: true }));
+        const employees = db.all<Employee>("employees", "AND event_id=?", [CAMPAIGN.id]).sort((a,b) => a.code.localeCompare(b.code, "vi", { numeric: true })).map(person => withLimit(db, person));
         const ids = new Set(employees.map(e => e.id));
-        return { employees, attempts: db.all<GenerationAttempt>("attempts").filter(a => ids.has(a.employeeId)), imports: db.all("imports", "AND event_id=? ORDER BY created_at DESC LIMIT 20", [CAMPAIGN.id]), legacyArchives: db.count("archive") };
+        return { employees, attempts: db.all<GenerationAttempt>("attempts").filter(a => ids.has(a.employeeId)), imports: db.all("imports", "AND event_id=? ORDER BY created_at DESC LIMIT 20", [CAMPAIGN.id]), legacyArchives: db.count("archive"), generationLimit: defaultLimit(db) };
       }
       case "attempts/reserve": {
         recover();
@@ -78,14 +79,15 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         if (existing) { if (existing.employeeId !== args.employeeId) return fail("Yêu cầu tạo ảnh không hợp lệ."); return { attempt: existing, reused: true }; }
         const original = employee(args.employeeId);
         const person = args.registration ? registration(original, args.registration) : original;
-        if (person.generated + person.pending >= GENERATION_LIMIT) return fail(person.generated >= GENERATION_LIMIT ? "Bạn đã dùng đủ 5 lượt tạo. Hãy chọn ảnh đã có để tham dự và tải thiệp." : "Các lượt còn lại đang được xử lý. Hãy chờ ảnh hoàn tất.", 409);
+        const limit = limitOf(db, person);
+        if (person.generated + person.pending >= limit) return fail(person.generated >= limit ? "Bạn đã hết lượt tạo ảnh. Hãy chọn ảnh đã có để tham dự và tải thiệp." : "Các lượt còn lại đang được xử lý. Hãy chờ ảnh hoàn tất.", 409);
         const ai = args.preferences ? normalizeAI(args.preferences) : undefined;
         if (ai?.concept === "custom" && !ai.conceptDescription) return fail("Hãy mô tả concept tùy chỉnh trước khi tạo ảnh.");
         const preferences = ai ? { concept: ai.concept ?? "business", portraitStyle: ai.portraitStyle ?? "3d", pose: ai.pose ?? "stronger", conceptDescription: ai.conceptDescription ?? "" } : person.preferences;
         const now = Date.now();
         const attempt = { id: args.requestId, employeeId: person.id, invitationId: `employee-${randomUUID()}`, status: "pending", createdAt: now, expiresAt: now + GENERATION_LEASE_MS };
         put("employees", { ...person, preferences, pending: person.pending + 1, updatedAt: now }); put("attempts", attempt);
-        return { attempt, reused: false, employee: { ...person, preferences, pending: person.pending + 1, updatedAt: now } };
+        return { attempt, reused: false, employee: withLimit(db, { ...person, preferences, pending: person.pending + 1, updatedAt: now }) };
       }
       case "attempts/renew": {
         const attempt = get("attempts", args.id);
@@ -107,8 +109,8 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         if (attempt.status === "succeeded") return;
         if (attempt.status !== "pending" || attempt.expiresAt <= Date.now()) return fail("Phiên tạo đã hết hạn. Hãy tạo lại; lượt lỗi không bị trừ.", 409);
         if (!image.preview?.size || !image.portrait?.size || !image.selection) return fail("Ảnh chưa hoàn tất. Lượt tạo không bị trừ.");
+        // The quota was checked at reserve time; an admin lowering the limit meanwhile must not discard an image already generated.
         const person = employee(attempt.employeeId);
-        if (person.generated >= GENERATION_LIMIT) return fail("Đã hết lượt tạo ảnh.", 409);
         const now = Date.now();
         if (image.campaign && (image.campaign.location !== person.location || image.name !== person.registeredName || image.agency !== person.agencyName || image.campaign.agencyCode !== person.agencyCode)) return fail("Thông tin thiệp không khớp hồ sơ đăng ký. Vui lòng kiểm tra lại.");
         if (image.campaign && person.selectedId) {
@@ -118,6 +120,21 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         put("invitations", image.campaign ? { ...publishReady(image), rsvp: person.rsvp } : { ...image, issued: undefined, rsvp: "pending" });
         put("employees", { ...person, generated: person.generated + 1, pending: Math.max(0, person.pending - 1), ...(image.campaign ? { selectedId: image.id, receivedAt: now } : {}), updatedAt: now });
         put("attempts", { ...attempt, status: "succeeded", finishedAt: now }); return;
+      }
+      case "settings/generation-limit": {
+        const limit = Number(args.limit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > MAX_GENERATION_LIMIT) return fail(`Số ảnh mỗi người cần từ 1 đến ${MAX_GENERATION_LIMIT}.`);
+        put("settings", limit, LIMIT_SETTING); return limit;
+      }
+      case "employees/limit": {
+        const person = employee(args.employeeId), next: Employee = { ...person, updatedAt: Date.now() };
+        if (args.limit === null) delete next.generationLimit;
+        else {
+          const limit = Number(args.limit);
+          if (!Number.isInteger(limit) || limit < 0 || limit > MAX_GENERATION_LIMIT) return fail(`Số ảnh cần từ 0 đến ${MAX_GENERATION_LIMIT}.`);
+          next.generationLimit = limit;
+        }
+        return withLimit(db, put("employees", next));
       }
       case "employees/images": return db.all("invitations", "AND employee_id=? ORDER BY created_at", [args.employeeId]);
       case "employees/select": {

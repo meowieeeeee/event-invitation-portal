@@ -158,3 +158,23 @@ div.campaign-field:last-of-type { border-bottom: 0; }
   .campaign-result-panel .recipient-gallery { margin: 0; }
 }
 
+
+/* Số ảnh tối đa: stepper − n + */
+.dashboard-limit { display: flex; align-items: center; gap: 12px; color: #0a2e56; font-size: 14px; font-weight: 600; }
+.dashboard-limit span small { display: block; margin-top: 4px; color: #5b6c83; font-size: 12px; font-weight: 400; }
+.dashboard-limit-detail { flex-wrap: wrap; margin: 16px 0; padding: 14px 16px; border-radius: 10px; background: #edf5ff; }
+.dashboard-limit-detail span { flex: 1 1 220px; }
+.dashboard-stepper { display: inline-flex; align-items: center; border: 1px solid #b8d4f0; border-radius: 8px; background: #fff; overflow: hidden; }
+.dashboard-stepper button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; background: transparent; color: #0e4469; cursor: pointer; }
+.dashboard-stepper button:hover:not(:disabled) { background: #edf5ff; }
+.dashboard-stepper button:disabled { color: #a9b6c6; cursor: not-allowed; }
+.dashboard-stepper output { min-width: 44px; text-align: center; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0a2e56; }
+.dashboard-limit-custom { color: #0b6ba8 !important; }
+.dashboard-limit-note { color: #8a5300; font-size: 13px; }
+@media (max-width: 640px) { .dashboard-paper-heading { flex-direction: column; align-items: flex-start; } .dashboard-limit { width: 100%; justify-content: space-between; } }
+
+/* Stepper trong từng dòng bảng */
+.dashboard-row-limit { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dashboard-stepper.is-compact button { width: 32px; height: 32px; }
+.dashboard-stepper.is-compact output { min-width: 30px; font-size: 14px; }
+.dashboard-link-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, FileSpreadsheet, LogOut, Search, Upload, X } from "lucide-react";
+import { Download, FileSpreadsheet, LogOut, Minus, Plus, Search, Upload, X } from "lucide-react";
 import { portal } from "./api";
 import { CAMPAIGN_ASSETS, LOCATIONS } from "./locations";
 import { downloadEmployeeTemplate, exportEmployeeReport, readEmployeesExcel } from "../activate/employees/excel";
 import { ImagePreview } from "../activate/ImagePreview";
-import type { DashboardSnapshot, Employee, EmployeeInvitation, ImportRow } from "../activate/employees/types";
+import { GENERATION_LIMIT, MAX_GENERATION_LIMIT, type DashboardSnapshot, type Employee, type EmployeeInvitation, type ImportRow } from "../activate/employees/types";
 import "./campaign.css";
 
 const readable = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLocaleLowerCase("vi");
@@ -46,7 +46,7 @@ function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }) {
   const [query, setQuery] = useState(""), [location, setLocation] = useState("all"), [status, setStatus] = useState("all"), [page, setPage] = useState(0);
   const [preview, setPreview] = useState<ImportRow[]>(), [filename, setFilename] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
-  const [detail, setDetail] = useState<Employee>();
+  const [detailId, setDetailId] = useState<string>();
   const working = useRef(false), epoch = useRef(0), alive = useRef(true);
   async function refresh() {
     const version = ++epoch.current;
@@ -64,7 +64,18 @@ function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }) {
     try { await work(); } catch (error) { setError(errorText(error)); }
     finally { working.current = false; setBusy(false); }
   }
+  // Optimistic: update the number on screen, then save; reload from the server on failure.
+  // Saves run one after another so fast clicks reach the server in order.
+  const saving = useRef(Promise.resolve());
+  function saveLimit(patch: (value: DashboardSnapshot) => DashboardSnapshot, save: () => Promise<unknown>) {
+    epoch.current++; setData(value => value && patch(value)); setError("");
+    saving.current = saving.current.then(async () => { await save(); }).catch(error => { if (alive.current) setError(errorText(error)); }).finally(() => { void refresh(); });
+  }
+  const defaultLimit = data?.generationLimit ?? GENERATION_LIMIT;
+  const changeDefault = (limit: number) => void saveLimit(value => ({ ...value, generationLimit: limit, employees: value.employees.map(person => person.generationLimit === undefined ? { ...person, limit } : person) }), () => portal.setDefaultLimit(limit));
+  const changeEmployee = (person: Employee, limit: number | null) => void saveLimit(value => ({ ...value, employees: value.employees.map(item => item.id !== person.id ? item : { ...item, generationLimit: limit ?? undefined, limit: limit ?? value.generationLimit }) }), () => portal.setEmployeeLimit(person.id, limit));
   const employees = data?.employees ?? [], existing = new Map(employees.map(person => [person.code, person]));
+  const detail = employees.find(person => person.id === detailId);
   const supplements = (row: ImportRow) => !!row.location && existing.has(row.code) && !existing.get(row.code)?.location;
   const valid = preview?.filter(row => !row.error && (!existing.has(row.code) || supplements(row))) ?? [];
   const visible = employees.filter(person => {
@@ -91,18 +102,39 @@ function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }) {
         const result = await portal.import(preview, filename); await refresh(); setPreview(undefined);
         setNotice(`Đã import ${result.inserted} nhân viên, bổ sung địa điểm cho ${result.updatedLocations ?? 0} hồ sơ. Bỏ qua ${result.skipped} mã đã có và ${result.invalid} dòng lỗi.`);
       })}>{busy ? "Đang import…" : `Import ${valid.length} nhân viên`}</button></div></section>}
-      <section className="dashboard-paper dashboard-directory"><div className="dashboard-paper-heading"><div><h2>Danh sách nhân viên</h2><p>{visible.length}/{employees.length} nhân viên</p></div></div>
+      <section className="dashboard-paper dashboard-directory"><div className="dashboard-paper-heading"><div><h2>Danh sách nhân viên</h2><p>{visible.length}/{employees.length} nhân viên</p></div>
+          <div className="dashboard-limit"><span id="default-limit-label">Số ảnh tối đa mỗi người</span><LimitStepper labelledBy="default-limit-label" value={defaultLimit} min={1} disabled={!data} onChange={changeDefault} /></div></div>
         <div className="dashboard-filters"><label className="dashboard-search"><Search size={18} /><input aria-label="Tìm nhân viên" placeholder="Tìm tên, mã nhân viên, tên đại lý" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label><select aria-label="Lọc địa điểm" value={location} onChange={event => { setLocation(event.target.value); setPage(0); }}><option value="all">Tất cả địa điểm</option><option value="dalat">Đà Lạt</option><option value="halong">Hạ Long</option></select><select aria-label="Lọc trạng thái" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }}><option value="all">Tất cả trạng thái</option><option value="new">Chưa tạo ảnh</option><option value="generated">Đã tạo ảnh</option><option value="received">Đã nhận thư mời</option><option value="unreceived">Chưa nhận thư mời</option></select></div>
-        <div className="dashboard-table-scroll"><table className="campaign-employee-table"><thead><tr><th>Nhân viên</th><th>Địa điểm</th><th>Ảnh đã tạo</th><th>Thư mời</th><th>Đại lý đăng ký</th><th>Nhận lúc</th><th>Chi tiết</th></tr></thead><tbody>{visible.slice(currentPage * 50, (currentPage + 1) * 50).map(person => <tr key={person.id}><td><strong>{person.name}</strong><small>{person.code}</small></td><td>{person.location ? <span className={`dashboard-location ${person.location}`}>{LOCATIONS[person.location].label}</span> : <span className="dashboard-invalid">Chưa có địa điểm</span>}</td><td><strong>{person.generated}/5</strong>{person.pending > 0 && <small>Đang tạo: {person.pending}</small>}</td><td><span className={`dashboard-receipt ${person.receivedAt ? "is-received" : ""}`}>{person.receivedAt ? "Đã nhận" : "Chưa nhận"}</span></td><td>{person.agencyName || "—"}{person.agencyCode && <small>{person.agencyCode}</small>}</td><td>{time(person.receivedAt)}</td><td><button className="dashboard-text" onClick={() => setDetail(person)}>Xem chi tiết</button></td></tr>)}</tbody></table></div>
+        <div className="dashboard-table-scroll"><table className="campaign-employee-table"><thead><tr><th>Nhân viên</th><th>Địa điểm</th><th>Ảnh đã tạo</th><th>Thư mời</th><th>Đại lý đăng ký</th><th>Nhận lúc</th><th>Chi tiết</th></tr></thead><tbody>{visible.slice(currentPage * 50, (currentPage + 1) * 50).map(person => <tr key={person.id}><td><strong>{person.name}</strong><small>{person.code}</small></td><td>{person.location ? <span className={`dashboard-location ${person.location}`}>{LOCATIONS[person.location].label}</span> : <span className="dashboard-invalid">Chưa có địa điểm</span>}</td><td><div className="dashboard-row-limit"><strong>{person.generated}/</strong><LimitStepper compact label={`Số ảnh tối đa của ${person.name} (${person.code})`} value={person.limit ?? defaultLimit} min={0} disabled={!data} onChange={limit => changeEmployee(person, limit)} /></div>{person.generationLimit !== undefined ? <small className="dashboard-limit-custom">Giới hạn riêng · <button type="button" className="dashboard-link-button" onClick={() => changeEmployee(person, null)}>Dùng mặc định</button></small> : <small>Theo mặc định</small>}{person.pending > 0 && <small>Đang tạo: {person.pending}</small>}</td><td><span className={`dashboard-receipt ${person.receivedAt ? "is-received" : ""}`}>{person.receivedAt ? "Đã nhận" : "Chưa nhận"}</span></td><td>{person.agencyName || "—"}{person.agencyCode && <small>{person.agencyCode}</small>}</td><td>{time(person.receivedAt)}</td><td><button className="dashboard-text" onClick={() => setDetailId(person.id)}>Xem chi tiết</button></td></tr>)}</tbody></table></div>
         {!visible.length && <div className="dashboard-empty"><h3>{!data ? "Đang tải danh sách…" : employees.length ? "Không có kết quả phù hợp" : "Danh sách đang trống"}</h3><p>{employees.length ? "Đổi từ khóa hoặc bộ lọc để tìm lại nhân viên." : "Tải file mẫu, điền thông tin và import danh sách để bắt đầu."}</p></div>}
         {pages > 1 && <div className="dashboard-pagination"><span>Trang {currentPage + 1}/{pages}</span><div><button disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Trước</button><button disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}>Sau</button></div></div>}
       </section>
       {!!data?.imports.length && <details className="dashboard-paper dashboard-import-history"><summary>Lịch sử import</summary><div className="dashboard-table-scroll"><table><thead><tr><th>Thời gian</th><th>File</th><th>Đã thêm</th><th>Bỏ qua</th><th>Lỗi</th></tr></thead><tbody>{data.imports.map(batch => <tr key={batch.id}><td>{time(batch.createdAt)}</td><td>{batch.filename}</td><td>{batch.inserted}</td><td>{batch.skipped}</td><td>{batch.invalid}</td></tr>)}</tbody></table></div></details>}
-    </main>{detail && <EmployeeDetail employee={detail} onClose={() => setDetail(undefined)} />}
+    </main>{detail && <EmployeeDetail employee={detail} defaultLimit={defaultLimit} onLimit={limit => changeEmployee(detail, limit)} onClose={() => setDetailId(undefined)} />}
   </div>;
 }
 
-function EmployeeDetail({ employee, onClose }: { employee: Employee; onClose: () => void }) {
+type StepperProps = { value: number; min: number; onChange: (value: number) => void; disabled?: boolean; compact?: boolean }
+  & ({ labelledBy: string; label?: never } | { label: string; labelledBy?: never });
+function LimitStepper({ value, min, onChange, disabled, labelledBy, label, compact }: StepperProps) {
+  // Track the latest value across clicks that land before React re-renders.
+  const current = useRef(value);
+  useEffect(() => { current.current = value; }, [value]);
+  const step = (delta: number) => {
+    const next = Math.min(MAX_GENERATION_LIMIT, Math.max(min, current.current + delta));
+    if (next === current.current) return;
+    current.current = next; onChange(next);
+  };
+  return <div className={`dashboard-stepper ${compact ? "is-compact" : ""}`} role="group" aria-labelledby={labelledBy} aria-label={label}>
+    <button type="button" aria-label="Giảm số ảnh" disabled={disabled || value <= min} onClick={() => step(-1)}><Minus size={16} /></button>
+    <output aria-live="polite" aria-atomic="true">{value}</output>
+    <button type="button" aria-label="Tăng số ảnh" disabled={disabled || value >= MAX_GENERATION_LIMIT} onClick={() => step(1)}><Plus size={16} /></button>
+  </div>;
+}
+
+type DetailProps = { employee: Employee; defaultLimit: number; onLimit: (limit: number | null) => void; onClose: () => void };
+function EmployeeDetail({ employee, defaultLimit, onLimit, onClose }: DetailProps) {
+  const limit = employee.limit ?? defaultLimit, custom = employee.generationLimit !== undefined;
   const dialog = useRef<HTMLDialogElement>(null);
   const [images, setImages] = useState<EmployeeInvitation[]>(), [error, setError] = useState("");
   useEffect(() => {
@@ -112,7 +144,13 @@ function EmployeeDetail({ employee, onClose }: { employee: Employee; onClose: ()
   }, [employee.id]);
   return <dialog ref={dialog} className="dashboard-detail" onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose(); } }}>
     <div className="dashboard-detail-heading"><div><h2>{employee.registeredName || employee.name}</h2><p>{employee.code} · {employee.location ? LOCATIONS[employee.location].label : "Chưa có địa điểm"}</p></div><button className="dashboard-icon" aria-label="Đóng chi tiết" onClick={onClose}><X /></button></div>
-    <p>{employee.generated} ảnh đã tạo · {employee.receivedAt ? `Đã nhận thư mời lúc ${time(employee.receivedAt)}` : "Chưa nhận thư mời"}</p>
+    <p>{employee.generated}/{limit} ảnh đã tạo · {employee.receivedAt ? `Đã nhận thư mời lúc ${time(employee.receivedAt)}` : "Chưa nhận thư mời"}</p>
+    <div className="dashboard-limit dashboard-limit-detail">
+      <span id="employee-limit-label">Số ảnh tối đa của nhân viên này<small>{custom ? `Giới hạn riêng · mặc định là ${defaultLimit}` : "Đang theo mức mặc định"}</small></span>
+      <LimitStepper labelledBy="employee-limit-label" value={limit} min={0} onChange={onLimit} />
+      {custom && <button type="button" className="dashboard-text" onClick={() => onLimit(null)}>Dùng mặc định</button>}
+    </div>
+    {limit < employee.generated && <p className="dashboard-limit-note">Nhân viên đã tạo {employee.generated} ảnh, nhiều hơn giới hạn mới. Ảnh đã có được giữ nguyên; chỉ không tạo thêm.</p>}
     {employee.agencyName && <p>{employee.agencyName} | {employee.agencyCode}</p>}
     {error && <p role="alert">{error}</p>}{!images && !error && <p role="status">Đang mở bộ ảnh…</p>}
     {images && !images.length && <p>Nhân viên chưa tạo ảnh.</p>}
