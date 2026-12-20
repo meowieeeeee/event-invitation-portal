@@ -1,27 +1,26 @@
 import { canvasBlob, referenceImage, loadImage } from "../activate/images";
 import { campaignIdentity } from "./face";
 import { ensureCutoutReady } from "../activate/portrait-cutout";
-import { poseReferenceImage } from "../activate/pose-reference";
+import { poseReferenceImages } from "../activate/pose-reference";
 import { GENERATION_POSES, MODELS, type GenerationPose, type PortraitResult } from "../activate/types";
 import { CAMPAIGN_ASSETS } from "./locations";
 import { fetchWithBusyRetry } from "./busy-retry";
 
 const gestures: Record<GenerationPose, string> = {
   stronger: "Bend the right elbow and raise one compact closed cheering fist beside the right shoulder, as in image 2. Keep the wrist straight and the thumb naturally outside the curled fingers.",
-  faster: "Fully extend the right arm toward the camera with a straight elbow and level wrist. Hold the closed fist horizontally, palm down, with a natural horizontal row of four knuckles facing the camera. The thumb wraps outside the curled fingers. Keep realistic hand-to-head proportions.",
-  better: "Fully extend the right arm toward the camera with the elbow straight. Raise ONLY the INDEX finger vertically upward, the finger immediately beside the thumb. Curl the middle, ring and little fingers into the palm and fold the thumb across them. Exactly one upright finger. Keep the whole hand inside the frame.",
+  faster: "Match the Faster v1 reference in images 2 and 3 exactly: right arm extended toward the camera, elbow straight, palm down and wrist level. Account for all FIVE digits: INDEX, MIDDLE, RING and LITTLE fingers curled into the palm, forming four distinct rounded knuckles in a gently curved row, plus ONE separate opposable THUMB attached to the side of that same palm. Match the reference thumb's bent joints, outside placement, short visible tip and thumbnail beside the curled index finger. Keep the thumb naturally compact; do not lengthen it into a hanging straight finger. Keep the four curled fingers distinct from the thumb; no fused, extra or missing digits. Keep natural occlusion: five anatomical digits does not mean five extended fingers or five visible fingertips. Match Image 3 hand silhouette and wrist angle; natural hand size.",
+  better: "Copy the Better v1 hand in images 2 and 3. Extend the right arm toward the camera, elbow straight. Raise ONLY the INDEX finger vertically upward. Render FIVE distinct anatomical digits: (1) one upright INDEX; (2) MIDDLE curled into the palm; (3) RING curled beside the middle; (4) LITTLE curled below the ring; (5) one separate bent THUMB beside the index base. Show THREE distinct folded-finger contours with natural creases, not two merged rounded shapes. Keep the thumb and its nail separate from those three curled fingers; do not hide the little finger behind the thumb. Match the reference palm angle and natural overlaps so all five digits are accounted for while only the index is extended. One palm, five digits, one wrist; no extra finger, fused fingers or missing little finger. Keep the entire hand sharp and inside the frame.",
 };
 export function eventPortraitPrompt(pose: GenerationPose) {
   return [
-    `Required pose: ${pose.toUpperCase()}. Image 2 is the arm/hand pose guide. ${gestures[pose]} The active RIGHT hand must be clearly visible at upper-chest or shoulder height, above the waist and clear of the face. This gesture is required in the finished image.`,
-    "Required wardrobe for EVERY pose: the Manulife green SHORT-SLEEVED crew-neck T-shirt from image 1. BOTH sleeve hems end on the UPPER ARMS, no farther than halfway from shoulder to elbow. Both elbows, forearms and wrists are BARE SKIN. Show a clear fabric-to-skin boundary at each sleeve hem. Use a single T-shirt layer, with no undersleeves, jacket or arm coverings. Keep the white three-bar emblem centred on the chest.",
-    "Edit image 0 into ONE waist-up event portrait of that exact person. Image 0 is the ONLY source of identity. Facial identity AND the selected arm gesture are both mandatory; satisfy them together. Keep the original facial proportions, eye shape, nose, lips, jawline, skin tone, age, hairstyle and individual features. Change the clothing and arm position, not the person.",
-    "Use a balanced, refined natural silhouette with proportionate shoulders, waist and arms and a comfortable T-shirt fit. Avoid exaggerated muscularity, shoulder width or waist narrowing. Image 2 supplies ONLY joint positions and the hand gesture, never the pose model's physique. Keep the neck, torso and hands proportional to the head with restrained foreshortening. Body styling must not alter facial features or replace the required gesture.",
-    "Present the face FRONT-FACING at eye level, looking DIRECTLY INTO THE CAMERA. Gently lift a lowered chin, turn a tilted head toward the lens and keep the head upright with naturally open eyes. Preserve the original natural expression as closely as the gaze change allows. Keep facial texture and individual asymmetries without beautifying or changing age.",
-    "Match the exact presence OR ABSENCE of face accessories and headwear in image 0. Bare eyes stay bare if no eyewear is present. Use no face or appearance details from the pose model.",
-    "The inactive LEFT hand resting ON THE HIP follows image 2; ONLY that hand rests there. The active RIGHT arm performs the selected gesture instead. Exactly two arms, each connected once to its own shoulder, elbow and wrist. Each hand has FIVE anatomical digits; a closed fist has four curled fingers and a thumb naturally outside, without forcing hidden fingertips into view.",
-    "Image 1 supplies the required green fabric, neckline and white three-bar chest emblem. Dress this posed body in the matching bright Manulife green short-sleeved crew-neck T-shirt with the short sleeve length specified above. Image 2 supplies ONLY the pose: discard ALL clothing shown in that pose reference. Never transfer its sleeve length or garment type. The short-sleeved shirt follows the required arm geometry rather than replacing the gesture with a static catalogue pose.",
-    "Frame the entire head and the complete active hand with clear margins. Keep both face and active hand sharp with natural proportions and moderate perspective. Use a plain evenly lit neutral gray #B8B8B8 background for later removal. Invitation artwork is added separately.",
+    `Required pose: ${pose.toUpperCase()}. Image 2 is the arm/hand pose guide. Image 3 is a magnified crop of the SAME active right hand, not another hand. Match its finger arrangement, thumb placement, wrist rotation and natural overlaps. ${gestures[pose]} The active RIGHT hand must be clearly visible at upper-chest or shoulder height, above the waist and clear of the face. Identity and gesture are both mandatory.`,
+    "Hand anatomy: each hand has exactly FIVE anatomical digits: one thumb, index, middle, ring and little finger, each attached once to the same palm. Match Image 3 rather than inventing a new gesture. Preserve individual knuckles, natural finger lengths and continuous wrist-to-palm anatomy. No extra, duplicated, fused, branching, missing or floating digits; no detached nails or fingers emerging from knuckles. Curled fingers stay naturally occluded; do not spread them to show five fingertips. Match hand skin tone and age to image 0.",
+    "Required wardrobe for EVERY pose: the Manulife green SHORT-SLEEVED crew-neck T-shirt from image 1. BOTH sleeve hems end on the UPPER ARMS, halfway from shoulder to elbow or higher. Both elbows, forearms and wrists are BARE SKIN. One T-shirt layer, no undersleeves or jacket. Keep the white three-bar emblem centred on the chest. Image 1 supplies fabric, neckline and emblem only; discard ALL clothing shown in that pose reference, including sleeve length.",
+    "Edit image 0 into ONE waist-up event portrait. Image 0 is the ONLY source of identity. Preserve exact facial proportions, cheekbone planes, jaw angles, chin, eye spacing, nose, lips and age. No beautification, face slimming, rounded jaw, enlarged eyes or skin smoothing. Change clothing and arm position only. Images 2 and 3 supply pose, never facial features.",
+    "Use a balanced, refined natural silhouette with proportionate shoulders, waist and arms and a comfortable T-shirt fit. Avoid exaggerated muscles or waist narrowing. Match the shoulder, elbow and wrist positions of image 2, without mirroring. Keep the hand proportional to the head with restrained foreshortening, no wide-angle enlarged fist.",
+    "Preserve the original head tilt, face angle, gaze and EXACT expression from image 0, including the same visible teeth and smile creases. Keep facial asymmetry, pores, fine lines, hairline and original glasses. Bare eyes stay bare without eyewear. Adapt the neck and body to the original head angle; never straighten or re-sculpt the face. Use natural photographic skin texture and coherent face/body lighting, no waxy skin, glamour retouching or CGI finish.",
+    "The inactive LEFT hand resting ON THE HIP follows image 2; ONLY that hand rests there. Exactly two arms, each connected once to its own shoulder, elbow and wrist. Image 2 and Image 3 show the same active hand at different scales: render it ONCE. Never add a hand inset, collage or duplicate arm.",
+    "Frame the entire head and complete active hand with clear margins. Keep face/hands sharp, gently brighten with soft fill light; preserve natural skin tone, pores and highlights. Use an evenly lit plain neutral gray #B8B8B8 background for later removal. Invitation artwork is added separately.",
   ].join("\n\n");
 }
 let shirt: Promise<Blob> | undefined;
@@ -40,12 +39,13 @@ export function shirtReference() {
 }
 export async function generateEventPortrait(original: Blob, pose: GenerationPose, seed: number, onWait?: (message: string) => void): Promise<PortraitResult> {
   await ensureCutoutReady();
-  const [identity, wardrobe, reference] = await Promise.all([campaignIdentity(original, onWait), shirtReference(), poseReferenceImage(pose)]);
+  const [identity, wardrobe, references] = await Promise.all([campaignIdentity(original, onWait), shirtReference(), poseReferenceImages(pose)]);
   const form = new FormData();
   form.set("model", MODELS.klein4b); form.set("seed", String(seed));
   form.set("input_image_0", identity, "identity.png");
   form.set("input_image_1", wardrobe, "manulife-shirt.png");
-  form.set("input_image_2", reference, `${pose}.png`);
+  form.set("input_image_2", references.pose, `${pose}.png`);
+  form.set("input_image_3", references.hand, `${pose}-hand-detail.png`);
   form.set("prompt", eventPortraitPrompt(pose));
   let response: Response;
   // Server may queue up to ~90 s plus ~170 s provider time; 429 busy answers are retried.
@@ -56,7 +56,7 @@ export async function generateEventPortrait(original: Blob, pose: GenerationPose
     throw new Error(result.error || "Chưa tạo được chân dung. Hãy thử lại.");
   }
   const blob = await response.blob(); await loadImage(blob);
-  return { blob, identityReference: identity, demo: false, selection: { style: "photo", bodyStyle: "balanced", concept: "business", conceptDescription: "Áo thun xanh Manulife theo ảnh tham chiếu", conceptVersion: 20, outfit: "custom", pose, seed, palette: ["#00a758", "#0434e9"], model: MODELS.klein4b } };
+  return { blob, identityReference: identity, demo: false, selection: { style: "photo", bodyStyle: "balanced", concept: "business", conceptDescription: "Áo thun xanh Manulife theo ảnh tham chiếu", conceptVersion: 28, outfit: "custom", pose, seed, palette: ["#00a758", "#0434e9"], model: MODELS.klein4b } };
 }
 export function randomGesture() {
   const random = crypto.getRandomValues(new Uint32Array(2));
