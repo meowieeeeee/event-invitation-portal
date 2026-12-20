@@ -1,0 +1,33 @@
+# Synology NAS:  cd <thư mục dự án>  &&  docker compose up -d --build
+# Cấu hình bí mật (ADMIN_*, CLOUDFLARE_*) nằm trong .env cạnh file này. Xem docs/DEPLOY-NAS.md.
+name: event-invitation-portal
+
+services:
+  app:
+    build: .
+    image: event-invitation-portal:latest
+    container_name: event-invitation-portal
+    restart: unless-stopped
+    init: true                     # reap Python worker processes, forward signals
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      TRUST_PROXY: "1"             # đứng sau DSM Reverse Proxy (https)
+      EVENT_PORTAL_TEST_MODE: "0"
+      EVENT_PORTAL_DB_PATH: /app/data/event-portal.sqlite
+      EVENT_PORTAL_IMAGE_DIR: /app/images
+      CUTOUT_PYTHON: /opt/venv/bin/python
+      PUID: ${PUID:-}              # tùy chọn: chạy bằng user DSM (lệnh `id` trên NAS)
+      PGID: ${PGID:-}
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    volumes:
+      # SQLite: ổ local của NAS (không đặt qua SMB/NFS)
+      - ${DATA_DIR:-./docker-data}:/app/data
+      # Toàn bộ ảnh (gốc, chân dung AI, tách nền, thiệp)
+      - ${IMAGE_DIR:-/volume4/Bigboy/docker/invitation-image}:/app/images
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

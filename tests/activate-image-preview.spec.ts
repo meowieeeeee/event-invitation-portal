@@ -1,0 +1,106 @@
+import QRCode from "qrcode";
+import { test, expect } from "./fixtures";
+
+test("Thiệp cũ bỏ QR không gọi AI hoặc đổi lượt/RSVP; ảnh mở đầy đủ, đóng bằng X/Escape/nền và dùng được trong lịch sử admin", async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let aiCalls = 0;
+  await page.route("**/api/portrait/generate", route => { aiCalls++; return route.abort(); });
+  await page.goto("/join");
+  const qr = await QRCode.toBuffer("legacy-ticket-fixture", { width: 400 });
+  const before = await page.evaluate(async base64 => {
+    const store = await import("/src/activate/employees/storage.ts");
+    const { withPortrait } = await import("/src/activate/render.ts");
+    const { campaignBackground } = await import("/src/activate/images.ts");
+    const { CAMPAIGN, MODELS } = await import("/src/activate/types.ts");
+    const { loginEmployee } = await import("/src/activate/employees/session.ts");
+    const { openDB } = await import("/tests/helpers/server-db.ts");
+    await store.importEmployees([{ row: 2, code: "IMG001", name: "Khách xem ảnh" }], "preview.xlsx");
+    const employee = (await store.findEmployee("IMG001"))!;
+    const { attempt } = await store.reserveGeneration(employee.id, crypto.randomUUID(), { concept: "business", portraitStyle: "3d", pose: "better", conceptDescription: "" });
+    const original = await (await fetch("/demo/portrait-3.png")).blob();
+    const portrait = await (await fetch("/studio/sample-portrait.png")).blob();
+    const now = Date.now();
+    const image = await withPortrait({ id: attempt.invitationId, employeeId: employee.id, code: crypto.randomUUID(), eventId: CAMPAIGN.id, name: employee.name, agency: "", original, background: await campaignBackground(), sourceVersion: 1, revision: 0, rsvp: "pending", createdAt: now, updatedAt: now }, {
+      blob: portrait, demo: false, selection: { style: "3d", concept: "business", outfit: "suit", pose: "better", seed: 1, palette: ["#123456"], model: MODELS.klein4b },
+    });
+    await store.completeGeneration(attempt.id, image);
+    await store.selectEmployeeInvitation(employee.id, image.id);
+    await store.respondEmployee(employee.id, "yes");
+    const db = await openDB("activate-employees-v1");
+    const current = await db.get("invitations", image.id);
+    const legacy = await (await fetch(`data:image/png;base64,${base64}`)).blob();
+    await db.put("invitations", { ...current, preview: legacy, layoutVersion: 10, issued: { ...current.issued, card: legacy, layoutVersion: 10 } });
+    const participant = await db.get("employees", employee.id);
+    const hash = async (blob: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))).join(",");
+    loginEmployee(employee.id);
+    const result = { id: image.id, employeeId: employee.id, generated: participant.generated, pending: participant.pending, selectedId: participant.selectedId, rsvp: participant.rsvp, respondedAt: participant.respondedAt, preferences: participant.preferences, selection: current.selection, portrait: await hash(current.portrait), original: await hash(current.original), issuedAt: current.issued.issuedAt };
+    db.close();
+    return result;
+  }, qr.toString("base64"));
+  await page.goto("/employee/result");
+  const trigger = page.getByRole("button", { name: "Xem ảnh lớn: Thiệp nhân viên Khách xem ảnh · Ảnh 1", exact: true });
+  await expect(trigger).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đã xác nhận tham dự", exact: true })).toBeDisabled();
+  const after = await page.evaluate(async ({ id, employeeId }) => {
+    const { openDB } = await import("/tests/helpers/server-db.ts");
+    const { decodeQR } = await import("/src/activate/qr.ts");
+    const db = await openDB("activate-employees-v1");
+    const current = await db.get("invitations", id);
+    const participant = await db.get("employees", employeeId);
+    const hash = async (blob: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))).join(",");
+    const result = { id, employeeId, generated: participant.generated, pending: participant.pending, selectedId: participant.selectedId, rsvp: participant.rsvp, respondedAt: participant.respondedAt, preferences: participant.preferences, selection: current.selection, portrait: await hash(current.portrait), original: await hash(current.original), issuedAt: current.issued.issuedAt };
+    const previewQR = await decodeQR(new File([current.preview], "preview.png", { type: "image/png" })).then(() => true, () => false);
+    const issuedQR = await decodeQR(new File([current.issued.card], "card.png", { type: "image/png" })).then(() => true, () => false);
+    db.close();
+    return { ...result, previewQR, issuedQR, layout: current.layoutVersion, issuedLayout: current.issued.layoutVersion };
+  }, before);
+  expect(after).toEqual({ ...before, previewQR: false, issuedQR: false, layout: 11, issuedLayout: 11 });
+
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await trigger.click();
+    const viewer = page.getByRole("dialog", { name: "Ảnh đầy đủ: Thiệp nhân viên Khách xem ảnh · Ảnh 1", exact: true });
+    await expect(viewer).toBeVisible();
+    const image = viewer.getByRole("img");
+    await expect(image).toBeVisible();
+    expect(await image.evaluate(img => img.naturalHeight)).toBe(1600);
+    const box = (await image.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    const close = viewer.getByRole("button", { name: "Đóng ảnh", exact: true });
+    const closeBox = (await close.boundingBox())!;
+    expect(closeBox.x + closeBox.width).toBeGreaterThan(width - 24);
+    expect(closeBox.y).toBeLessThan(32);
+    await expect(close).toBeFocused();
+    await page.screenshot({ path: `/tmp/event-portal-image-viewer-${width}.png` });
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.getByRole("button", { name: "Đóng ảnh", exact: true }).click();
+    await expect(viewer).toHaveCount(0);
+    await trigger.click();
+    await page.mouse.click(5, 80);
+    await expect(viewer).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  }
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Tải thiệp PNG", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe("thiep-IMG001.png");
+  await page.screenshot({ path: "/tmp/event-portal-no-qr-gallery-mobile.png", fullPage: true });
+  const admin = await context.newPage();
+  await admin.goto("/admin");
+  await admin.getByLabel("Mã quản trị", { exact: true }).fill("123456");
+  await admin.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await admin.getByRole("button", { name: "Xem lịch sử Khách xem ảnh", exact: true }).click();
+  const history = admin.getByRole("dialog", { name: "Lịch sử Khách xem ảnh", exact: true });
+  await history.getByRole("button", { name: "Xem ảnh lớn: Ảnh 1 của Khách xem ảnh", exact: true }).click();
+  await expect(admin.getByRole("dialog", { name: "Ảnh đầy đủ: Ảnh 1 của Khách xem ảnh", exact: true })).toBeVisible();
+  await admin.keyboard.press("Escape");
+  await expect(admin.locator(".image-lightbox")).toHaveCount(0);
+  await expect(history).toBeVisible();
+  await history.getByRole("button", { name: "Đóng lịch sử", exact: true }).click();
+  expect(aiCalls).toBe(0);
+  expect(errors).toEqual([]);
+});

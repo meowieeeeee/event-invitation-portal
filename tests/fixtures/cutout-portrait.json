@@ -1,0 +1,6 @@
+{
+  "file": "cutout-portrait.jpg",
+  "origin": "AI output generated from the project's public /demo/portrait-2.png sample during the Cloudflare probe on 2026-12-12.",
+  "purpose": "Regression fixture: magenta pocket between arm and torso, face preservation and forward fist/thumb silhouette.",
+  "containsEmployeeUpload": false
+}

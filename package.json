@@ -1,0 +1,53 @@
+{
+  "name": "event-invitation-portal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "check:node": "node scripts/check-node.mjs",
+    "clean": "node scripts/clean.mjs",
+    "prereset:data": "npm run check:node",
+    "reset:data": "node scripts/reset-data.mjs",
+    "setup:cutout": "node scripts/setup-cutout.mjs",
+    "predev": "npm run check:node",
+    "dev": "vite --host 127.0.0.1",
+    "prebuild": "npm run check:node",
+    "build": "tsc -b && vite build && node scripts/build-server.mjs",
+    "prepreview": "npm run check:node",
+    "preview": "vite preview --host 127.0.0.1",
+    "start": "node --enable-source-maps dist-server/main.mjs",
+    "pretest": "npm run build",
+    "test": "playwright test --project=campaign"
+  },
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.0",
+    "@gsap/react": "2.1.2",
+    "exceljs": "^4.4.0",
+    "gsap": "3.15.1",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^0.468.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^6.28.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.0",
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "~5.7.2",
+    "vite": "8.3.8",
+    "idb": "^8.0.2"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
+  }
+}

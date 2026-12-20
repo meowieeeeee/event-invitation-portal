@@ -1,0 +1,49 @@
+type Asset = { $asset: string; type: string; size: number };
+const blobAssets = new WeakMap<Blob, Asset>();
+const assetCache = new Map<string, Promise<Blob>>();
+
+function encode(value: any, form: FormData, uploads: Map<Blob, string>): any {
+  if (value === undefined) return { $undefined: true };
+  if (value instanceof Blob) {
+    const known = blobAssets.get(value); if (known) return known;
+    let key = uploads.get(value);
+    if (!key) { key = `file${uploads.size}`; uploads.set(value, key); form.set(key, value, key); }
+    return { $upload: key };
+  }
+  if (Array.isArray(value)) return value.map(item => encode(item, form, uploads));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key,item]) => [key, encode(item,form,uploads)]));
+  return value;
+}
+async function hydrate(value: any): Promise<any> {
+  if (!value || typeof value !== "object") return value;
+  if (typeof value.$asset === "string") {
+    const asset = value as Asset;
+    if (!assetCache.has(asset.$asset)) {
+      assetCache.set(asset.$asset, fetch(`/api/assets/${asset.$asset}`).then(async response => {
+        if (!response.ok) throw new Error("Không tải được ảnh đã lưu trên máy chủ.");
+        const blob = await response.blob(); blobAssets.set(blob, asset); return blob;
+      }).catch(error => { assetCache.delete(asset.$asset); throw error; }));
+    }
+    return assetCache.get(asset.$asset);
+  }
+  if (Array.isArray(value)) return Promise.all(value.map(hydrate));
+  return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key,item]) => [key, await hydrate(item)])));
+}
+export async function rawDataCall<T = any>(operation: string, args: unknown = {}): Promise<T> {
+  const form = new FormData(), uploads = new Map<Blob,string>();
+  const json = JSON.stringify(encode(args, form, uploads));
+  if (uploads.size) form.set("json", json);
+  let response: Response;
+  try {
+    response = await fetch(`/api/data/${operation}`, { method: "POST", body: uploads.size ? form : json,
+      headers: uploads.size ? undefined : { "Content-Type": "application/json" }, signal: AbortSignal.timeout(120_000) });
+  } catch { throw new Error("Không kết nối được máy chủ dữ liệu. Kiểm tra ứng dụng đang chạy rồi thử lại."); }
+  const result = await response.json().catch(() => undefined);
+  if (!response.ok || !result || !("value" in result)) throw new Error(result?.error ?? "Máy chủ chưa đọc được dữ liệu SQLite.");
+  return result.value === null ? undefined : hydrate(result.value);
+}
+export async function dataCall<T = any>(operation: string, args: unknown = {}): Promise<T> {
+  const { ensureLegacyMigration } = await import("./legacy-migration");
+  await ensureLegacyMigration();
+  return rawDataCall<T>(operation, args);
+}

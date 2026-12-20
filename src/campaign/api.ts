@@ -1,0 +1,46 @@
+import type { EventLocation } from "./locations";
+import { rawDataCall } from "../activate/data-client";
+import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
+import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
+
+const repairs = new Map<string, Promise<EmployeeInvitation>>();
+async function invitation(id: string) {
+  const record = await rawDataCall<(EmployeeInvitation & { _version: number }) | undefined>("invitations/get", { id });
+  if (!record?.campaign || record.campaign.version >= CAMPAIGN_COMPOSITION_VERSION || !record.portrait) return record;
+  const key = `${id}:${record._version}`;
+  if (!repairs.has(key)) repairs.set(key, (async () => {
+    const { card } = await composeInvitation({ location: record.campaign!.location, name: record.name, agencyName: record.agency, agencyCode: record.campaign!.agencyCode, portrait: record.portrait! });
+    const result = await rawDataCall<{ record: EmployeeInvitation }>("campaign/recompose", { id, version: record._version, compositionVersion: CAMPAIGN_COMPOSITION_VERSION, card });
+    return result.record;
+  })().catch(() => record).finally(() => repairs.delete(key)));
+  return repairs.get(key)!;
+}
+
+export type PortalSession = { admin: boolean; employee?: Employee };
+export async function authRequest(path: string, body?: unknown): Promise<PortalSession> {
+  const response = await fetch(`/api/auth/${path}`, {
+    method: body === undefined ? "GET" : "POST", cache: "no-store",
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Chưa kết nối được máy chủ. Hãy thử lại.");
+  return result;
+}
+export const portal = {
+  session: () => authRequest("session"),
+  login: (role: "admin" | "employee", username: string, password: string) => authRequest(role, { username, password }),
+  logout: (role: "admin" | "employee") => authRequest("logout", { role }),
+  dashboard: () => rawDataCall<DashboardSnapshot>("employees/dashboard"),
+  import: (rows: ImportRow[], filename: string) => rawDataCall<EmployeeImport>("employees/import", { rows, filename }),
+  employee: async (id: string) => (await rawDataCall<{ employee: Employee }>("employees/snapshot", { id })).employee,
+  invitation,
+  select: (employeeId: string, invitationId: string) => rawDataCall("employees/select", { employeeId, invitationId }),
+  images: async (employeeId: string) => {
+    const images = await rawDataCall<EmployeeInvitation[]>("employees/images", { employeeId });
+    return Promise.all(images.map(image => image.campaign && image.campaign.version < CAMPAIGN_COMPOSITION_VERSION ? invitation(image.id).then(updated => updated ?? image) : image));
+  },
+  reserve: (employeeId: string, requestId: string, registration: { name: string; agencyName: string; agencyCode: string; location: EventLocation }) => rawDataCall<{ attempt: GenerationAttempt; reused: boolean; employee: Employee }>("attempts/reserve", { employeeId, requestId, registration }),
+  renew: (id: string) => rawDataCall("attempts/renew", { id }),
+  fail: (id: string, error: string) => rawDataCall("attempts/fail", { id, error }),
+  complete: (id: string, invitation: EmployeeInvitation) => rawDataCall("attempts/complete", { id, invitation }),
+};

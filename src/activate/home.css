@@ -1,0 +1,30 @@
+.launch-page { min-height: 100dvh; display: flex; flex-direction: column; color: var(--ink); background: #ffffff; }
+.launch-header { height: 84px; display: flex; align-items: center; padding: 0 max(48px, calc((100vw - 1350px) / 2)); border-bottom: 1px solid var(--line); background: #ffffffaa; }
+.launch-main { width: min(1320px, calc(100% - 96px)); margin: 0 auto; padding: 94px 0 76px; flex: 1; }
+.launch-heading { margin-bottom: 48px; text-align: left; }
+.launch-heading h1 { margin: 0 0 10px; font-size: clamp(32px, 3.85vw, 57px); line-height: 1.22; letter-spacing: -1.8px; font-weight: 700; }
+.launch-heading p { color: var(--muted); font-size: clamp(16px, 1.6vw, 23px); line-height: 1.65; margin: 0; }
+.launch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.launch-card { position: relative; display: flex; flex-direction: column; border: 1px solid #d4e3da; border-radius: 18px; background: linear-gradient(125deg, #f7faf8, #ffffff); transition: border-color .18s, background .18s; }
+.launch-card.launch-active, .launch-card:hover { border-color: #007a43; box-shadow: 0 0 0 1px #007a4330; background: linear-gradient(125deg, #eff8f2, #f8fcf9); }
+.launch-button { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 222px; padding: 30px 72px 12px 36px; gap: 17px; text-decoration: none; border-radius: 18px; }
+.launch-icon { color: var(--brand); display: inline-flex; }
+.launch-icon svg { width: 47px; height: 47px; }
+.launch-button h2 { color: var(--ink); margin: 0 0 8px; font-size: 31px; letter-spacing: -.7px; line-height: 1.35; font-weight: 700; }
+.launch-button p { color: #5c6f66; font-size: 17px; line-height: 1.65; margin: 0; }
+.launch-arrow { position: absolute; right: 30px; top: 58%; color: var(--brand); }
+.launch-guide-trigger { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 0 18px 36px; padding: 7px 0; border: 0; color: var(--brand); background: transparent; text-decoration: underline; text-underline-offset: 5px; font-size: 16px; }
+.launch-guide-trigger svg { opacity: 0; transition: opacity .15s; }
+.launch-guide-trigger:hover svg, .launch-guide-trigger:focus-visible svg { opacity: 1; }
+.launch-guide { scroll-margin-top: 24px; margin-top: 70px; }
+.launch-guide h2 { margin: 0; font-size: clamp(24px, 2.8vw, 36px); line-height: 1.4; letter-spacing: -.8px; }
+.launch-guide-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 50px; counter-reset: guide; margin: 36px 0 0; padding: 0; list-style: none; }
+.launch-guide-steps li { position: relative; counter-increment: guide; padding-left: 65px; }
+.launch-guide-steps li::before { content: counter(guide); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: #007a43; color: #ffffff; font-size: 20px; font-weight: 650; }
+.launch-guide-steps h3 { margin: 0 0 12px; font-size: 24px; line-height: 1.6; letter-spacing: -.5px; }
+.launch-guide-steps p { margin: 0; color: #5c6f66; font-size: 16px; line-height: 1.8; }
+.launch-footer { width: min(1350px, calc(100% - 96px)); margin: 0 auto; border-top: 1px solid var(--line); padding: 27px 0 36px; text-align: left; color: var(--muted); font-size: 14px; line-height: 1.7; }
+@media (max-width: 1000px) { .launch-main { padding-top: 70px; } .launch-button { padding-left: 26px; } .launch-guide-trigger { margin-left: 26px; } .launch-guide-steps { gap: 25px; } .launch-guide-steps li { padding-left: 50px; } .launch-guide-steps h3 { font-size: 21px; } .launch-guide-steps p { font-size: 14px; } }
+@media (max-width: 760px) { .launch-header { height: 72px; padding: 0 24px; } .launch-main { width: calc(100% - 40px); padding: 44px 0; } .launch-heading { margin-bottom: 28px; } .launch-heading h1 { font-size: 34px; letter-spacing: -1px; } .launch-heading p { font-size: 16px; margin-top: 16px; } .launch-grid { grid-template-columns: 1fr; gap: 18px; } .launch-button { min-height: 170px; padding: 24px 55px 8px 24px; gap: 12px; } .launch-icon svg { width: 32px; height: 32px; } .launch-button h2 { font-size: 25px; } .launch-button p { font-size: 14px; } .launch-arrow { right: 20px; top: 38%; width: 24px; } .launch-guide-trigger { margin: 0 0 12px 24px; font-size: 14px; } .launch-guide-trigger svg { opacity: 1; } .launch-guide { margin-top: 40px; } .launch-guide-steps { grid-template-columns: 1fr; gap: 28px; margin-top: 28px; } .launch-guide-steps li { padding-left: 58px; } .launch-guide-steps h3 { font-size: 21px; margin-bottom: 5px; } .launch-guide-steps p { font-size: 14px; } .launch-footer { width: calc(100% - 40px); padding: 24px 0; font-size: 12px; } }
+@media (max-width: 360px) { .launch-main, .launch-footer { width: calc(100% - 32px); } .launch-heading h1 { font-size: 30px; } .launch-button { padding-left: 20px; } .launch-guide-trigger { margin-left: 20px; } }
+@media (prefers-reduced-motion: reduce) { .launch-card, .launch-guide-trigger svg { transition: none; } }

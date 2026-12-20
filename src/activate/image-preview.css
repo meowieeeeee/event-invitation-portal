@@ -1,0 +1,11 @@
+.image-preview-trigger { display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: zoom-in; }
+.image-preview-trigger img { display: block; width: 100%; height: auto; }
+.image-preview-trigger:focus-visible { outline: 3px solid #17624b; outline-offset: 3px; }
+.image-lightbox { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 72px 24px 24px; border: 0; background: #09131bf5; overflow: auto; }
+.image-lightbox[open] { display: grid; place-items: center; }
+.image-lightbox::backdrop { background: #09131b; }
+.image-lightbox > img { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100dvh - 96px); object-fit: contain; }
+.image-lightbox-close { position: fixed; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 1px solid #ffffff70; border-radius: 50%; background: #fff; color: #192b35; cursor: pointer; }
+.image-lightbox-close:hover { background: #e8f0ec; }
+.image-lightbox-close:focus-visible { outline: 3px solid #a0d8be; outline-offset: 4px; }
+@media (max-width: 620px) { .image-lightbox { padding-inline: 12px; } }

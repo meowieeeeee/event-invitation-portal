@@ -1,0 +1,199 @@
+/* Approved LED stage: fixed five-slot composition. */
+.led-page {
+  background: #000;
+  width: 100vw;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.led-screen {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 20%, #5b6cff55, transparent 70%),
+    radial-gradient(ellipse 50% 40% at 5% 100%, #22d3ee33, transparent 70%),
+    radial-gradient(ellipse 50% 40% at 100% 60%, #a855f73d, transparent 70%),
+    linear-gradient(#0a1030, #0d1546 55%, #060a1f);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  container-type: inline-size;
+}
+.led-background-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.led-background-video {
+  position: absolute;
+  left: 0;
+  /* The source contains 80px bars above/below its 560px scene in a 720px frame. */
+  top: -14.2857%;
+  width: 100%;
+  height: 128.5714%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.led-background-video.is-playing {
+  opacity: 1;
+}
+.led-background-video.is-custom,
+.led-background-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.led-config-button {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid #ffffff50;
+  border-radius: 999px;
+  background: #071825d9;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.home-link.led-home-link { position: fixed; top: 20px; left: 20px; z-index: 4; padding: 10px 14px; border-radius: 9px; border: 1px solid #ffffff30; color: #fff; background: #071825c9; font-size: 18px; }
+@media (max-width: 480px) { .led-home-link > span { display: none; } .led-home-link { padding: 10px; } }
+.led-config-button:hover { background: #163d4d; }
+.led-config-button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+.led-config-dialog { width: min(560px, calc(100vw - 32px)); }
+.led-media-upload {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 24px 16px;
+  border: 1px dashed #7b91a9;
+  border-radius: 12px;
+  background: #f1f6fa;
+  text-align: center;
+}
+.led-media-upload span { font-size: 14px; color: #52647a; }
+.led-media-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.led-media-upload:focus-within { outline: 2px solid #17624b; outline-offset: 3px; }
+.led-media-name { overflow-wrap: anywhere; font-size: 14px; }
+.led-media-preview { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #071825; border-radius: 8px; }
+.led-config-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.led-config-dialog .field-help,
+.led-config-dialog .form-error,
+.led-config-actions .file-button,
+.led-config-actions .primary-button { font-size: 14px; }
+.led-sound-button {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border: 1px solid #8dfce480;
+  border-radius: 999px;
+  background: #052d2bee;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.led-sound-button:hover {
+  background: #115349;
+}
+.led-sound-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+}
+.led-avatar-row {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  isolation: isolate;
+}
+.led-portrait {
+  position: absolute;
+  bottom: 0;
+  width: 22%;
+  height: 90%;
+  transform: translateX(-50%);
+  border: 0;
+  background: transparent;
+}
+.led-portrait[data-slot="0"] {
+  left: 11%;
+  z-index: 1;
+}
+.led-portrait[data-slot="1"] {
+  left: 30.5%;
+  bottom: 4%;
+  width: 24%;
+  z-index: 3;
+}
+.led-portrait[data-slot="2"] {
+  left: 50%;
+  bottom: 8%;
+  width: 26%;
+  z-index: 5;
+}
+.led-portrait[data-slot="3"] {
+  left: 69.5%;
+  bottom: 4%;
+  width: 24%;
+  z-index: 3;
+}
+.led-portrait[data-slot="4"] {
+  left: 89%;
+  z-index: 1;
+}
+.led-portrait-motion {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform-origin: 50% 85%;
+}
+.led-portrait img {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+}
+.led-waiting-copy {
+  position: absolute;
+  z-index: 2;
+  left: 15%;
+  right: 15%;
+  top: 75%;
+  text-align: center;
+  font-size: 2.3cqw;
+  color: #dcecff;
+}
+
+/* Nhân vật trên LED chìm vào nền: mờ dần phía chân và có ánh sáng viền. */
+.led-portrait img {
+  -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+  filter: contrast(1.05) saturate(0.95)
+    drop-shadow(
+      0 0 2.2cqw color-mix(in srgb, var(--card-accent) 55%, transparent)
+    );
+}

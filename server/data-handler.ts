@@ -1,0 +1,139 @@
+import type { Plugin, PreviewServer, ViteDevServer } from "vite";
+import { Readable } from "node:stream";
+import { createReadStream } from "node:fs";
+import { SqliteStore, StoreError } from "./sqlite-store.ts";
+import { storeService } from "./store-service.ts";
+import { PortalAuth, type PortalCredentials } from "./portal-auth.ts";
+import { requestOrigin } from "./request-url.ts";
+
+async function limitedBody(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new StoreError("Thiếu dữ liệu yêu cầu.");
+  const chunks: Uint8Array[] = []; let size = 0;
+  while (true) {
+    const part = await reader.read(); if (part.done) break;
+    size += part.value.byteLength;
+    if (size > 260 * 1024 * 1024) { void reader.cancel(); throw new StoreError("Dữ liệu vượt quá 260 MB.", 413); }
+    chunks.push(part.value);
+  }
+  const bytes = new Uint8Array(size); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+async function decode(value: any, form: FormData | undefined, db: SqliteStore, uploads: Map<string, unknown>, depth = 0): Promise<any> {
+  if (depth > 40) throw new StoreError("Dữ liệu lồng quá nhiều cấp.");
+  if (!value || typeof value !== "object") return value;
+  if (value.$undefined === true) return undefined;
+  if (typeof value.$upload === "string") {
+    if (uploads.has(value.$upload)) return uploads.get(value.$upload);
+    const file = form?.get(value.$upload);
+    if (!(file instanceof Blob) || file.size > 200 * 1024 * 1024) throw new StoreError("Ảnh hoặc video tải lên chưa hợp lệ.");
+    const asset = db.asset(new Uint8Array(await file.arrayBuffer()), file.type || "application/octet-stream");
+    uploads.set(value.$upload, asset); return asset;
+  }
+  if (typeof value.$asset === "string") {
+    const asset = db.assetInfo(value.$asset);
+    if (!asset) throw new StoreError("Không tìm thấy ảnh đã lưu.", 404);
+    return { $asset: value.$asset, type: asset.type, size: asset.size };
+  }
+  if (Array.isArray(value)) return Promise.all(value.map(item => decode(item, form, db, uploads, depth + 1)));
+  const object = Object.create(null);
+  for (const [key, item] of Object.entries(value)) {
+    if (["__proto__", "prototype", "constructor"].includes(key)) throw new StoreError("Trường dữ liệu chưa hợp lệ.");
+    object[key] = await decode(item, form, db, uploads, depth + 1);
+  }
+  return object;
+}
+
+export function createDataHandler(db: SqliteStore, testMode = false, auth?: PortalAuth) {
+  return async (request: Request): Promise<Response> => {
+    const headers = { "Cache-Control": "no-store" };
+    try {
+      const url = new URL(request.url);
+      const origin = request.headers.get("origin");
+      if (origin && origin !== url.origin) throw new StoreError("Origin không được phép.", 403);
+      if (url.pathname.startsWith("/api/auth/") && auth) return await auth.handle(request, db);
+      if (url.pathname.startsWith("/api/assets/")) {
+        if (auth && !auth.session(request, "admin") && !auth.session(request, "employee")) throw new StoreError("Hãy đăng nhập để xem thiệp.", 401);
+        if (!["GET", "HEAD"].includes(request.method)) throw new StoreError("Chỉ nhận yêu cầu GET.", 405);
+        const id = url.pathname.slice("/api/assets/".length);
+        if (!/^[a-f0-9]{64}$/.test(id)) throw new StoreError("Không tìm thấy ảnh.", 404);
+        const file = db.assetFile(id), asset = file ?? db.getAsset(id);
+        if (!asset) throw new StoreError("Không tìm thấy ảnh.", 404);
+        const size = Number(asset.size);
+        const assetHeaders = new Headers({ "Content-Type": String(asset.type), "Cache-Control": "private, max-age=86400, immutable", "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff", "ETag": `"${id}"` });
+        const range = request.headers.get("range");
+        let start = 0, end = size - 1, status = 200;
+        if (range) {
+          const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+          if (!match || (!match[1] && !match[2])) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+          start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+          end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+          if (start > end || start >= size) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+          status = 206; assetHeaders.set("Content-Range", `bytes ${start}-${end}/${size}`);
+        }
+        assetHeaders.set("Content-Length", String(end - start + 1));
+        if (request.method === "HEAD") return new Response(null, { status, headers: assetHeaders });
+        // Files on disk are streamed; legacy BLOBs are sliced from memory.
+        const body = file ? Readable.toWeb(createReadStream(file.file, { start, end })) as ReadableStream<Uint8Array> : new Uint8Array((asset as { bytes: Uint8Array }).bytes.slice(start, end + 1));
+        return new Response(body, { status, headers: assetHeaders });
+      }
+      if (request.method !== "POST") throw new StoreError("Chỉ nhận yêu cầu POST.", 405);
+      const operation = url.pathname.slice("/api/data/".length);
+      if (!operation || !/^[a-z/-]+$/.test(operation)) throw new StoreError("Không tìm thấy thao tác dữ liệu.", 404);
+      if (!(testMode && operation.startsWith("test/"))) auth?.authorize(request, operation, db);
+      const bytes = await limitedBody(request);
+      const type = request.headers.get("content-type") ?? "";
+      let form: FormData | undefined, input: unknown;
+      if (type.startsWith("multipart/form-data")) {
+        form = await new Response(bytes, { headers: { "Content-Type": type } }).formData();
+        if (Array.from(form.keys()).length > 65) throw new StoreError("Quá nhiều tệp trong một yêu cầu.");
+        const json = form.get("json"); if (typeof json !== "string") throw new StoreError("Thiếu thông tin yêu cầu.");
+        input = JSON.parse(json);
+      } else input = JSON.parse(new TextDecoder().decode(bytes));
+      const args = await decode(input, form, db, new Map());
+      if (!(testMode && operation.startsWith("test/"))) auth?.authorize(request, operation, db, args);
+      if (auth && operation === "employees/import") args.requireLocation = true;
+      const value = storeService(db, operation, args, testMode);
+      return Response.json({ value: value ?? null }, { headers });
+    } catch (error) {
+      const known = error instanceof StoreError;
+      if (!known) console.error("SQLite request failed:", error instanceof Error ? error.message : "Unknown error");
+      return Response.json({ error: known ? error.message : "Không thể lưu hoặc đọc dữ liệu trên máy chủ. Hãy thử lại." }, { status: known ? error.status : 500, headers });
+    }
+  };
+}
+
+export function dataProxy(path: string, testMode = false, credentials?: PortalCredentials, imageDir?: string): Plugin {
+  let database: SqliteStore | undefined;
+  const auth = credentials ? new PortalAuth(credentials) : undefined;
+  const attach = (server: ViteDevServer | PreviewServer) => {
+    const getHandler = () => createDataHandler(database ??= new SqliteStore(path, { imageDir }), testMode, auth);
+    server.httpServer?.once("close", () => { database?.close(); database = undefined; });
+    server.middlewares.use(async (req, res, next) => {
+      if (auth && req.url?.startsWith("/api/portrait/")) {
+        const access = new Request(requestOrigin(req), { headers: { cookie: req.headers.cookie ?? "" } });
+        if (!auth.session(access, "employee") && !auth.session(access, "admin")) {
+          res.statusCode = 401; res.setHeader("Content-Type", "application/json"); res.setHeader("Cache-Control", "no-store");
+          res.end(JSON.stringify({ error: "Hãy đăng nhập trước khi tạo chân dung." })); return;
+        }
+      }
+      if (!req.url?.split("?")[0]?.match(/^\/api\/(data|assets|auth)\//)) return next();
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
+        const request = new Request(new URL(req.url, requestOrigin(req)), { method: req.method, headers,
+          ...(!["GET","HEAD"].includes(req.method ?? "GET") ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: "half" } : {}) } as RequestInit);
+        const response = await getHandler()(request);
+        res.statusCode = response.status;
+        response.headers.forEach((value, key) => res.setHeader(key, value));
+        if (response.body) Readable.fromWeb(response.body as import("node:stream/web").ReadableStream).pipe(res);
+        else res.end();
+      } catch {
+        if (!res.headersSent) { res.statusCode = 500; res.setHeader("Content-Type", "application/json"); }
+        res.end(JSON.stringify({ error: "Không mở được SQLite trên máy chủ." }));
+      }
+    });
+  };
+  return { name: "event-portal-sqlite", configureServer: attach, configurePreviewServer: attach };
+}

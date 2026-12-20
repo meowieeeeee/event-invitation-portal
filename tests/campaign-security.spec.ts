@@ -1,0 +1,147 @@
+import { readFile, readdir } from "node:fs/promises";
+import { test, expect } from "./fixtures";
+import { SqliteStore } from "../server/sqlite-store";
+import { createDataHandler } from "../server/data-handler";
+import { PortalAuth } from "../server/portal-auth";
+import { storeService } from "../server/store-service";
+import { CAMPAIGN } from "../src/activate/types";
+import { createPortraitHandler } from "../server/portrait-handler";
+import { CAMPAIGN_COMPOSITION_VERSION } from "../src/campaign/layout";
+
+function create() {
+  const db = new SqliteStore(":memory:"), auth = new PortalAuth({ username: "manulife", password: "Manulife1" }), handle = createDataHandler(db, false, auth);
+  const call = (path: string, body?: unknown, cookie?: string, origin = "http://test.local") => handle(new Request(`http://test.local${path}`, {
+    method: body === undefined ? "GET" : "POST", headers: { ...(cookie ? { Cookie: cookie } : {}), Origin: origin, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }));
+  const login = async (role = "admin", username = "manulife") => {
+    const response = await call(`/api/auth/${role}`, { username, password: "Manulife1" }); expect(response.ok).toBe(true);
+    return response.headers.get("set-cookie")!.split(";")[0];
+  };
+  return { db, auth, call, login };
+}
+
+test("Tài khoản được kiểm tra phía server; cookie HttpOnly, thu hồi logout và chặn import/dashboard/ảnh khi chưa đăng nhập", async () => {
+  const { db, call, login } = create();
+  try {
+    expect((await call("/api/data/employees/dashboard", {})).status).toBe(401);
+    expect((await call("/api/data/employees/import", { rows: [] })).status).toBe(401);
+    const asset = db.asset(new Uint8Array([1, 2, 3]), "image/png");
+    expect((await call(`/api/assets/${asset.$asset}`)).status).toBe(401);
+    expect((await call("/api/auth/admin", { username: "manulife", password: "wrong" })).status).toBe(401);
+    expect((await call("/api/auth/admin", { username: "manulife", password: "Manulife1" }, undefined, "https://elsewhere.test")).status).toBe(403);
+    const response = await call("/api/auth/admin", { username: "manulife", password: "Manulife1" });
+    expect(response.headers.get("set-cookie")).toContain("HttpOnly"); expect(response.headers.get("set-cookie")).toContain("SameSite=Strict");
+    const cookie = await login();
+    expect((await call("/api/data/employees/dashboard", {}, cookie)).status).toBe(200);
+    expect((await call(`/api/assets/${asset.$asset}`, undefined, cookie)).status).toBe(200);
+    await call("/api/auth/logout", { role: "admin" }, cookie);
+    expect((await call("/api/data/employees/dashboard", {}, cookie)).status).toBe(401);
+  } finally { db.close(); }
+});
+
+test("Import bắt buộc địa điểm hợp lệ; nhân viên dùng password chung, không đọc/sửa người khác hoặc import", async () => {
+  const { db, call, login } = create();
+  try {
+    const admin = await login();
+    const response = await call("/api/data/employees/import", { filename: "locations.xlsx", rows: [
+      { row: 2, code: "00001", name: "Nhân viên A", location: "Đà Lạt" },
+      { row: 3, code: "00002", name: "Nhân viên B", location: "Hạ Long" },
+      { row: 4, code: "00003", name: "Sai địa điểm", location: "Hà Nội" },
+      { row: 5, code: "00004", name: "Thiếu địa điểm" },
+    ] }, admin);
+    const batch = (await response.json()).value; expect(batch.inserted).toBe(2); expect(batch.invalid).toBe(2);
+    const people = storeService(db, "employees/dashboard").employees;
+    const first = people.find((person: any) => person.code === "00001"), second = people.find((person: any) => person.code === "00002");
+    expect(first.location).toBe("dalat"); expect(second.location).toBe("halong");
+    const old = { ...first, id: "legacy-person", code: "OLD001", name: "Tên cũ giữ nguyên", generated: 2, location: undefined };
+    db.put("employees", old);
+    const supplementation = await call("/api/data/employees/import", { rows: [{ code: "OLD001", name: "Tên trong file mới", location: "Hạ Long" }] }, admin);
+    expect((await supplementation.json()).value.updatedLocations).toBe(1);
+    const upgraded = db.get("employees", old.id); expect(upgraded.location).toBe("halong"); expect(upgraded.name).toBe(old.name); expect(upgraded.generated).toBe(2);
+    const employee = await login("employee", "00001");
+    db.put("invitations", { id: "another-person-image", employeeId: second.id });
+    expect((await call("/api/data/employees/select", { employeeId: second.id, invitationId: "another-person-image" }, employee)).status).toBe(403);
+    expect((await call("/api/data/employees/select", { employeeId: first.id, invitationId: "another-person-image" }, employee)).status).toBe(404);
+    expect((await call("/api/data/employees/get", { id: first.id }, employee)).status).toBe(200);
+    expect((await call("/api/data/employees/get", { id: second.id }, employee)).status).toBe(403);
+    expect((await call("/api/data/employees/dashboard", {}, employee)).status).toBe(403);
+    expect((await call("/api/data/employees/import", { rows: [] }, employee)).status).toBe(403);
+    const start = await call("/api/data/attempts/reserve", { employeeId: first.id, requestId: "a", registration: { name: "Tên trên form", agencyName: "HCMC", agencyCode: "AG000123" } }, employee);
+    expect(start.status).toBe(200); const result = (await start.json()).value;
+    expect(result.employee.code).toBe("00001"); expect(result.employee.agencyCode).toBe("AG000123");
+    expect((await call("/api/data/attempts/reserve", { employeeId: first.id, requestId: "b", registration: { name: "Tên khác", agencyName: "HCMC", agencyCode: "AG000123" } }, employee)).status).toBe(409);
+    expect(storeService(db, "employees/get", { id: first.id }).registeredName).toBe("Tên trên form");
+    await call("/api/data/attempts/fail", { id: result.attempt.id, error: "test" }, employee);
+    expect(storeService(db, "employees/get", { id: first.id }).pending).toBe(0);
+  } finally { db.close(); }
+});
+
+test("Hoàn tất/nhận thiệp atomic, idempotent; sai địa điểm rollback, giới hạn 5 lượt và nguồn ảnh được giữ", () => {
+  const db = new SqliteStore(":memory:");
+  try {
+    storeService(db, "employees/import", { rows: [{ code: "ML", name: "Tên import", location: "dalat" }], requireLocation: true });
+    const person = storeService(db, "employees/find", { code: "ML" });
+    const image = db.asset(new Uint8Array([1, 2, 3]), "image/png");
+    for (let index = 0; index < 5; index++) {
+      const { attempt } = storeService(db, "attempts/reserve", { employeeId: person.id, requestId: `generation-${index}`, registration: { name: "Tên đăng ký", agencyName: "HCMC", agencyCode: "000123" } });
+      const invitation = { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: `card-${index}`, name: "Tên đăng ký", agency: "HCMC", campaign: { location: "dalat", agencyCode: "000123", version: 1 }, original: image, portraitSource: image, portrait: image, preview: image, background: image, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "better", outfit: "custom", model: "demo", seed: 1, palette: [] }, createdAt: Date.now(), updatedAt: Date.now(), rsvp: "pending" };
+      expect(() => storeService(db, "attempts/complete", { id: attempt.id, invitation: { ...invitation, campaign: { ...invitation.campaign, location: "halong" } } })).toThrow("khớp");
+      expect(storeService(db, "employees/get", { id: person.id }).generated).toBe(index);
+      storeService(db, "attempts/complete", { id: attempt.id, invitation });
+      storeService(db, "attempts/complete", { id: attempt.id, invitation });
+      const current = storeService(db, "employees/get", { id: person.id });
+      expect(current.generated).toBe(index + 1); expect(current.pending).toBe(0); expect(current.selectedId).toBe(invitation.id); expect(current.receivedAt).toBeGreaterThan(0);
+      const saved = storeService(db, "invitations/get", { id: invitation.id }); expect(saved.issued.card.$asset).toBe(image.$asset); expect(saved.portraitSource.$asset).toBe(image.$asset);
+    }
+    expect(() => storeService(db, "attempts/reserve", { employeeId: person.id, requestId: "six", registration: { name: "Tên đăng ký", agencyName: "HCMC", agencyCode: "000123" } })).toThrow("5 lượt");
+    const cards = storeService(db, "employees/images", { employeeId: person.id }); expect(cards.filter((image: any) => !!image.issued)).toHaveLength(1);
+  } finally { db.close(); }
+});
+
+test("Credential env không xuất hiện trong bundle trình duyệt", async () => {
+  const files = (await readdir("dist/assets")).filter(file => file.endsWith(".js"));
+  for (const file of files) {
+    const text = await readFile(`dist/assets/${file}`, "utf8");
+    expect(text).not.toContain("Manulife1"); expect(text).not.toContain("ADMIN_PASSWORD");
+  }
+});
+
+test("Cập nhật bố cục thiệp cũ giữ nguyên nguồn, lượt, trạng thái nhận; chặn ghi đè phiên mới và người khác", async () => {
+  const { db, call, login } = create();
+  try {
+    storeService(db, "employees/import", { rows: [{ code: "LAYOUT1", name: "Người A", location: "dalat" }, { code: "LAYOUT2", name: "Người B", location: "halong" }] });
+    const person = storeService(db, "employees/find", { code: "LAYOUT1" }), cookie = await login("employee", "LAYOUT1"), other = await login("employee", "LAYOUT2");
+    const old = db.asset(new Uint8Array([1,2,3]), "image/png"), replacement = db.asset(new Uint8Array([4,5,6]), "image/png");
+    const { attempt } = storeService(db, "attempts/reserve", { employeeId: person.id, requestId: "layout-attempt", registration: { name: "Tên giữ nguyên", agencyName: "HCMC", agencyCode: "000123" } });
+    storeService(db, "attempts/complete", { id: attempt.id, invitation: { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: "layout-code", name: "Tên giữ nguyên", agency: "HCMC", campaign: { location: "dalat", agencyCode: "000123", version: 1 }, original: old, portraitSource: old, portrait: old, preview: old, background: old, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "faster" }, rsvp: "pending", createdAt: 10, updatedAt: 10 } });
+    const before = db.get("invitations", attempt.invitationId), employeeBefore = db.get("employees", person.id);
+    const args = { id: before.id, version: before._version, compositionVersion: CAMPAIGN_COMPOSITION_VERSION, card: replacement, name: "Cannot overwrite", employeeId: "Cannot overwrite" };
+    expect((await call("/api/data/campaign/recompose", args, other)).status).toBe(403);
+    expect(storeService(db, "campaign/recompose", { ...args, version: -1 }).saved).toBe(false);
+    expect((await call("/api/data/campaign/recompose", args, cookie)).status).toBe(200);
+    const after = db.get("invitations", before.id);
+    expect(after.preview).toEqual(replacement); expect(after.issued.card).toEqual(replacement); expect(after.campaign.version).toBe(CAMPAIGN_COMPOSITION_VERSION);
+    expect(after.name).toBe(before.name); expect(after.employeeId).toBe(person.id); expect(after.issued.issuedAt).toBe(before.issued.issuedAt);
+    expect(after.original).toEqual(old); expect(after.portraitSource).toEqual(old); expect(after.portrait).toEqual(old); expect(after.selection).toEqual(before.selection);
+    expect(db.get("employees", person.id)).toEqual(employeeBefore);
+    expect(storeService(db, "campaign/recompose", args).saved).toBe(false);
+  } finally { db.close(); }
+});
+
+test("Relay chuyển đúng 4 ảnh nhỏ tới Klein 4B và từ chối ảnh tham chiếu thứ năm", async () => {
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
+  let calls = 0;
+  const handle = createPortraitHandler(async (_url, options) => {
+    calls++; const form = options!.body as FormData;
+    for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) expect(form.get(key)).toBeInstanceOf(Blob);
+    expect(form.get("width")).toBe("768"); expect(form.get("height")).toBe("1024");
+    return Response.json({ success: true, result: { image: pixel.toString("base64") } });
+  }, { account: "a".repeat(32), token: "local-test-token-never-sent" });
+  const form = new FormData(); form.set("prompt", "Corporate portrait");
+  for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) form.set(key, new Blob([pixel], { type: "image/png" }), `${key}.png`);
+  const response = await handle(new Request("http://test.local/api/portrait/generate", { method: "POST", body: form }));
+  expect(response.status).toBe(200); expect(calls).toBe(1);
+  form.set("input_image_4", new Blob([pixel], { type: "image/png" }), "extra.png");
+  expect((await handle(new Request("http://test.local/api/portrait/generate", { method: "POST", body: form }))).status).toBe(400);
+  expect(calls).toBe(1);
+});
