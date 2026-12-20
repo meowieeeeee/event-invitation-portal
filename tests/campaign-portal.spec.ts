@@ -161,21 +161,27 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
       });
       expect(latest.generated).toBe(2); expect(latest.identity).toBe(identity);
       expect(latest.original).toBe(createHash("sha256").update(await readFile("public/demo/portrait-3.png")).digest("hex"));
-      await expect(guest.locator(".recipient-gallery-grid article")).toHaveCount(2);
+      await expect(guest.locator(".recipient-strip .recipient-thumb")).toHaveCount(2);
       await guest.getByRole("button", { name: "Chọn ảnh 1", exact: true }).click();
       await expect(guest.getByRole("button", { name: "Chọn ảnh 1", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(guest.getByRole("button", { name: "Chọn ảnh 2", exact: true })).toBeEnabled();
       const chosen = await guest.evaluate(async () => { const { portal } = await import("/src/campaign/api.ts"); const person = (await portal.session()).employee!; return portal.employee(person.id); });
       expect(chosen.generated).toBe(2); expect(chosen.selectedId).toBe(saved.person.selectedId); expect(chosen.receivedAt).toBe(latest.receivedAt);
-      const firstDownload = guest.waitForEvent("download"); await guest.getByRole("button", { name: "Tải ảnh 1", exact: true }).click();
+      const firstDownload = guest.waitForEvent("download"); await guest.getByRole("button", { name: "Tải thư mời", exact: true }).click();
       expect(createHash("sha256").update(await readFile((await (await firstDownload).path())!)).digest("hex")).toBe(saved.card);
       await guest.reload(); await expect(guest.getByRole("button", { name: "Chọn ảnh 1", exact: true })).toHaveAttribute("aria-pressed", "true");
-      await expect(guest.locator(".recipient-gallery-grid article")).toHaveCount(2); expect(calls).toBe(2);
+      await expect(guest.locator(".recipient-strip .recipient-thumb")).toHaveCount(2); expect(calls).toBe(2);
       await guest.setViewportSize({ width: 320, height: 844 }); await capture(guest, "recipient-gallery-320");
       await guest.setViewportSize({ width: 1440, height: 1000 }); await capture(guest, "recipient-gallery-desktop");
-      const preview = await guest.locator(".campaign-result-preview").boundingBox(), panel = await guest.locator(".campaign-result-panel").boundingBox();
-      expect(panel!.x).toBeGreaterThanOrEqual(preview!.x + preview!.width);
-      expect(Math.abs(panel!.y - preview!.y)).toBeLessThan(12);
+      // One screen: preview, download button and thumbnail strip all visible without scrolling.
+      for (const size of [{ width: 360, height: 640 }, { width: 1440, height: 900 }]) {
+        await guest.setViewportSize(size);
+        for (const selector of [".campaign-result-preview img", ".campaign-download", ".recipient-strip"]) {
+          const box = (await guest.locator(selector).boundingBox())!;
+          expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+        }
+        expect(await guest.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(size.height);
+      }
     }
     expect(errors).toEqual([]);
   } finally { await context.close(); }

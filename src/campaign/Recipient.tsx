@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
-import { validateImage, download } from "../activate/images";
+import { validateImage } from "../activate/images";
 import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
 import { ImagePreview } from "../activate/ImagePreview";
@@ -17,6 +17,7 @@ import type { EventLocation } from "./locations";
 import type { GenerationPose } from "../activate/types";
 import { uuid } from "../activate/uuid";
 import { RecipientGallery } from "./RecipientGallery";
+import { canSaveToPhotos, saveInvitation } from "./save-invitation";
 import "./campaign.css";
 
 export function CampaignFrame({ children, login = false }: { children: ReactNode; login?: boolean }) {
@@ -31,6 +32,7 @@ export default function Recipient() {
   const [employee, setEmployee] = useState<Employee>();
   const [checkingSession, setCheckingSession] = useState(true), [signingIn, setSigningIn] = useState(false);
   const [username, setUsername] = useState(""), [password, setPassword] = useState("");
+  const [toPhotos] = useState(canSaveToPhotos); // iPhone/Android: share sheet → "Lưu hình ảnh"
   const [name, setName] = useState(""), [agencyName, setAgencyName] = useState(""), [agencyCode, setAgencyCode] = useState("");
   const [pose, setPose] = useState<GenerationPose>("stronger"), [location, setLocation] = useState<EventLocation>();
   const [original, setOriginal] = useState<Blob>(), [fileName, setFileName] = useState("");
@@ -139,15 +141,19 @@ export default function Recipient() {
   const limit = employee.limit ?? GENERATION_LIMIT, remaining = Math.max(0, limit - employee.generated - employee.pending);
   if (showResult && card?.preview) return <main className="campaign-screen campaign-result-screen"><section className="campaign-result">
     <h1 className="visually-hidden">Thư mời của {card.name}</h1>
+    {/* One screen: centered preview, strip of generated cards, download, then logout. */}
     <div className="campaign-result-preview"><ImagePreview blob={card.preview} alt={`Thư mời ${card.name}${card.campaign ? ` · ${LOCATIONS[card.campaign.location].label}` : ""}`} /></div>
-    <div className="campaign-result-panel">
-    <div className="campaign-result-actions"><p role="status">Thư mời của bạn đã sẵn sàng.</p>
-      <button className="campaign-download" onClick={() => download(card.issued?.card ?? card.preview!, `thu-moi-${employee.code}.png`)}><Download size={18} />Tải thư mời</button>
-      {remaining > 0 && <button className="campaign-secondary" disabled={choosing} onClick={() => { setShowResult(false); setError(""); }}><RefreshCw size={16} />Tạo lại ảnh</button>}
-      <button className="campaign-secondary" disabled={choosing} onClick={() => void logout()}><LogOut size={16} />Đăng xuất</button>
+    <RecipientGallery employee={employee} choosing={choosing} onChoose={image => void choose(image)} />
+    <div className="campaign-result-actions">{choosing && <p role="status">Đang đổi thư mời…</p>}
+      <div className="campaign-result-buttons">
+        {remaining > 0 && <button className="campaign-download" disabled={choosing} onClick={() => { setShowResult(false); setError(""); }}><RefreshCw size={18} />Tạo lại ảnh</button>}
+        <button className="campaign-download" disabled={choosing} onClick={() => void saveInvitation(card.issued?.card ?? card.preview!, `thu-moi-${employee.code}.png`)}><Download size={18} />Tải thư mời</button>
+      </div>
+      {toPhotos && <p className="campaign-save-hint">Chọn <strong>“Lưu hình ảnh”</strong> để lưu thư mời vào ứng dụng Ảnh.</p>}
       {error && <p className="campaign-error" role="alert">{error}</p>}
     </div>
-    <RecipientGallery employee={employee} choosing={choosing} onChoose={image => void choose(image)} />
+    <div className="campaign-result-secondary">
+      <button className="campaign-secondary" disabled={choosing} onClick={() => void logout()}><LogOut size={16} />Đăng xuất</button>
     </div>
   </section></main>;
   return <CampaignFrame>
