@@ -1,7 +1,7 @@
 import { cutoutPortrait } from "./design";
 import { loadImage, canvasBlob } from "./images";
 import { despillMagentaEdges } from "./despill";
-import { fetchWithBusyRetry } from "../campaign/busy-retry";
+import { fetchWithBusyRetry, type QueueWatcher } from "../campaign/busy-retry";
 
 const pending = new WeakMap<Blob, Promise<Blob>>();
 let readiness: Promise<void> | undefined;
@@ -16,13 +16,13 @@ export function ensureCutoutReady(): Promise<void> {
   return readiness;
 }
 /** Local AI segmentation first; chroma cleanup only refines residual colour at edges. */
-export function cutoutGeneratedPortrait(source: Blob, demo = false, onWait?: (message: string) => void): Promise<Blob> {
+export function cutoutGeneratedPortrait(source: Blob, demo = false, queue: QueueWatcher = {}): Promise<Blob> {
   if (demo) return cutoutPortrait(source, { repair: true });
   const existing = pending.get(source); if (existing) return existing;
   const work = (async () => {
     let response: Response;
     try {
-      response = await fetchWithBusyRetry(() => fetch("/api/portrait/cutout", { method: "POST", headers: { "Content-Type": source.type || "image/png" }, body: source, signal: AbortSignal.timeout(180_000) }), { onWait });
+      response = await fetchWithBusyRetry(() => fetch("/api/portrait/cutout", { method: "POST", headers: { "Content-Type": source.type || "image/png" }, body: source, signal: AbortSignal.timeout(180_000) }), queue);
     } catch { throw new Error("Không kết nối được bộ tách nền local hoặc đã quá thời gian chờ. Lượt tạo không bị trừ."); }
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));

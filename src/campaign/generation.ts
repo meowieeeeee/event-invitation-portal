@@ -4,7 +4,7 @@ import { ensureCutoutReady } from "../activate/portrait-cutout";
 import { poseReferenceImages } from "../activate/pose-reference";
 import { GENERATION_POSES, MODELS, type GenerationPose, type PortraitResult } from "../activate/types";
 import { CAMPAIGN_ASSETS } from "./locations";
-import { fetchWithBusyRetry } from "./busy-retry";
+import { fetchWithBusyRetry, type QueueWatcher } from "./busy-retry";
 
 const gestures: Record<GenerationPose, string> = {
   stronger: "Bend the right elbow and raise one compact closed cheering fist beside the right shoulder, as in image 2. Keep the wrist straight and the thumb naturally outside the curled fingers.",
@@ -37,9 +37,9 @@ export function shirtReference() {
     return referenceImage(await canvasBlob(crop));
   }).catch(error => { shirt = undefined; throw error; });
 }
-export async function generateEventPortrait(original: Blob, pose: GenerationPose, seed: number, onWait?: (message: string) => void): Promise<PortraitResult> {
+export async function generateEventPortrait(original: Blob, pose: GenerationPose, seed: number, queue: QueueWatcher = {}): Promise<PortraitResult> {
   await ensureCutoutReady();
-  const [identity, wardrobe, references] = await Promise.all([campaignIdentity(original, onWait), shirtReference(), poseReferenceImages(pose)]);
+  const [identity, wardrobe, references] = await Promise.all([campaignIdentity(original, queue), shirtReference(), poseReferenceImages(pose)]);
   const form = new FormData();
   form.set("model", MODELS.klein4b); form.set("seed", String(seed));
   form.set("input_image_0", identity, "identity.png");
@@ -49,7 +49,7 @@ export async function generateEventPortrait(original: Blob, pose: GenerationPose
   form.set("prompt", eventPortraitPrompt(pose));
   let response: Response;
   // Server may queue up to ~90 s plus ~170 s provider time; 429 busy answers are retried.
-  try { response = await fetchWithBusyRetry(() => fetch("/api/portrait/generate", { method: "POST", body: form, signal: AbortSignal.timeout(280_000) }), { onWait }); }
+  try { response = await fetchWithBusyRetry(() => fetch("/api/portrait/generate", { method: "POST", body: form, signal: AbortSignal.timeout(280_000) }), queue); }
   catch { throw new Error("Dịch vụ tạo ảnh chưa phản hồi. Ảnh và thông tin của bạn vẫn được giữ, lượt lỗi không bị trừ."); }
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));

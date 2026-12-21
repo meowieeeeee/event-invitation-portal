@@ -8,6 +8,8 @@ import { CAMPAIGN } from "../activate/types";
 import type { Employee, EmployeeInvitation, GenerationAttempt } from "../activate/employees/types";
 import { GENERATION_LIMIT } from "../activate/employees/types";
 import { portal } from "./api";
+import type { QueueWatcher } from "./busy-retry";
+import { QueueWaitNotice } from "./QueueWaitNotice";
 import { CAMPAIGN_ASSETS, LOCATIONS } from "./locations";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION, composeInvitation } from "./composition";
 import { generateEventPortrait, randomSeed } from "./generation";
@@ -47,6 +49,8 @@ export default function Recipient() {
   const [busy, setBusy] = useState(false), [checkingImage, setCheckingImage] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState(""), [status, setStatus] = useState("");
+  /** Set while the server reports the image queue as full; drives the waiting timer. */
+  const [queuedSince, setQueuedSince] = useState<number>();
   const creating = useRef(false), active = useRef(true), uploading = useRef(0), signing = useRef(false);
   useEffect(() => { active.current = true; document.title = "Nhận thư mời · Manulife 2027"; return () => { active.current = false; }; }, []);
   function fillEmployee(person: Employee) {
@@ -105,10 +109,13 @@ export default function Recipient() {
       heartbeat = window.setInterval(() => { void portal.renew(attempt!.id).catch(() => {}); }, 30_000);
       const seed = randomSeed();
       if (active.current) setStatus("Đang tạo chân dung của bạn…");
-      const waiting = (message: string) => { if (active.current) setStatus(message); };
-      const result = await generateEventPortrait(original, pose, seed, waiting);
+      const queue: QueueWatcher = {
+        onWait: () => { if (active.current) setQueuedSince(since => since ?? Date.now()); },
+        onResume: () => { if (active.current) setQueuedSince(undefined); },
+      };
+      const result = await generateEventPortrait(original, pose, seed, queue);
       if (active.current) setStatus("Đang hoàn thiện chân dung…");
-      const portrait = await cutoutGeneratedPortrait(result.blob, false, waiting);
+      const portrait = await cutoutGeneratedPortrait(result.blob, false, queue);
       if (active.current) setStatus("Đang ghép thư mời…");
       const person = reservation.employee;
       const composed = await composeInvitation({ location: person.location!, name: person.registeredName!, agencyName: person.agencyName!, agencyCode: person.agencyCode!, portrait });
@@ -127,7 +134,7 @@ export default function Recipient() {
       if (active.current) { setError(message(error)); setStatus(""); }
     } finally {
       if (heartbeat !== undefined) window.clearInterval(heartbeat);
-      creating.current = false; if (active.current) setBusy(false);
+      creating.current = false; if (active.current) { setBusy(false); setQueuedSince(undefined); }
     }
   }
   if (checkingSession) return <CampaignFrame login><div className="campaign-loading" role="status"><LoaderCircle className="spin" />Đang mở thư mời…</div></CampaignFrame>;
@@ -192,7 +199,7 @@ export default function Recipient() {
         {employee.generated >= limit && <p className="campaign-feedback">Bạn đã hết lượt tạo ảnh ({employee.generated}/{limit}).</p>}
       </div>
       <button className="campaign-submit" disabled={busy || checkingImage || !original || !location || remaining <= 0}>{busy ? <><LoaderCircle size={18} className="spin" />Đang tạo thư mời…</> : "Nhận thư mời"}</button>
-      {status && <p className="campaign-progress" role="status" aria-live="polite">{status}</p>}
+      {queuedSince !== undefined ? <QueueWaitNotice since={queuedSince} /> : status && <p className="campaign-progress" role="status" aria-live="polite">{status}</p>}
     </form>
     <div className="campaign-account-actions">{card && <button type="button" onClick={() => setShowResult(true)}>Xem thư mời đã nhận</button>}<button type="button" disabled={busy} onClick={() => void logout()}>Đăng xuất</button></div>
   </CampaignFrame>;

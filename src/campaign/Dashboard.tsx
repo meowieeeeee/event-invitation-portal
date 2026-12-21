@@ -5,6 +5,7 @@ import { portal } from "./api";
 import { CAMPAIGN_ASSETS, LOCATIONS } from "./locations";
 import { downloadEmployeeTemplate, exportEmployeeReport, readEmployeesExcel } from "../activate/employees/excel";
 import { ImagePreview } from "../activate/ImagePreview";
+import { QueueStatusPanel } from "./QueueStatusPanel";
 import { GENERATION_LIMIT, MAX_GENERATION_LIMIT, type DashboardSnapshot, type Employee, type EmployeeInvitation, type ImportRow } from "../activate/employees/types";
 import "./campaign.css";
 
@@ -93,6 +94,7 @@ function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }) {
         <article><span>Đã nhận thư mời</span><strong>{employees.filter(person => person.receivedAt).length}</strong></article>
         <article><span>Chưa nhận thư mời</span><strong>{employees.filter(person => !person.receivedAt).length}</strong></article>
       </section>
+      <QueueStatusPanel />
       <section className="dashboard-import"><div><FileSpreadsheet size={30} /><div><h2>Import danh sách nhân viên</h2><p>Cột bắt buộc: mã nhân viên, họ tên. Thêm tên đại lý, mã đại lý, địa điểm (Đà Lạt / Hạ Long) để khóa sẵn trên form nhận thư mời.</p><p>Giữ nguyên thông tin, ảnh và lượt tạo của mã đã có.</p></div></div><div className="dashboard-import-actions"><button className="dashboard-text" disabled={busy} onClick={() => void action(downloadEmployeeTemplate)}><Download size={16} />Tải file mẫu<span className="dashboard-hide-mobile"> (5 người)</span></button><label className={`dashboard-primary dashboard-file ${busy ? "is-disabled" : ""}`}><Upload size={17} />Chọn file Excel<input type="file" aria-label="Chọn file Excel" accept=".xlsx" disabled={busy || !data} onChange={event => {
         const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
         void action(async () => { setPreview(undefined); setNotice(""); setFilename(file.name); setPreview(await readEmployeesExcel(file)); });

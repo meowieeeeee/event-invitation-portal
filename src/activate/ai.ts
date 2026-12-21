@@ -119,7 +119,7 @@ export async function generatePortrait(
           body: form,
           signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
         }),
-      { onWait, maxWaitMs: 10 * 60_000 },
+      { onWait, maxWaitMs: 10 * 60_000, giveUpMessage: "Hệ thống đang quá tải. Hãy thử lại sau ít phút; lượt tạo không bị trừ." },
     );
   } catch {
     throw new Error(

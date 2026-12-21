@@ -4,6 +4,7 @@ import type { Plugin, PreviewServer, ViteDevServer } from "vite";
 import { CutoutError, CutoutPool, type Cutout, type CutoutPoolOptions } from "./cutout-worker.ts";
 import { BusyError } from "./concurrency.ts";
 import { requestOrigin } from "./request-url.ts";
+import { registerQueue } from "./queue-registry.ts";
 
 export function createCutoutHandler(run: (bytes: Uint8Array) => Promise<Cutout>, ready?: () => Promise<void>, analyze?: (bytes: Uint8Array) => Promise<Cutout>) {
   return async (request: Request): Promise<Response> => {
@@ -48,7 +49,8 @@ export function createCutoutHandler(run: (bytes: Uint8Array) => Promise<Cutout>,
 export function cutoutProxy(root: string, python?: string, options: CutoutPoolOptions & { prewarm?: boolean } = {}): Plugin {
   const attach = (server: ViteDevServer | PreviewServer) => {
     const worker = new CutoutPool(root, python, options), handle = createCutoutHandler(bytes => worker.run(bytes), () => worker.ready(), bytes => worker.run(bytes, true));
-    server.httpServer?.once("close", () => worker.close());
+    const unregister = registerQueue("cutout", () => worker.queueStage);
+    server.httpServer?.once("close", () => { unregister(); worker.close(); });
     // Production: load the models at boot (~30 s cold start) instead of on the first guest.
     if (options.prewarm) void worker.ready().then(() => console.log("Bộ tách nền đã sẵn sàng."), () => console.warn("Chưa khởi động được bộ tách nền; sẽ thử lại khi có yêu cầu."));
     server.middlewares.use(async (req, res, next) => {

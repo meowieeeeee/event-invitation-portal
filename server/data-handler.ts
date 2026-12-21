@@ -5,6 +5,15 @@ import { SqliteStore, StoreError } from "./sqlite-store.ts";
 import { storeService } from "./store-service.ts";
 import { PortalAuth, type PortalCredentials } from "./portal-auth.ts";
 import { requestOrigin } from "./request-url.ts";
+import { readQueue } from "./queue-registry.ts";
+import type { QueueStatus } from "../src/campaign/queue-status.ts";
+
+/** Live queue counters + reserved attempts in SQLite; read-only, admin only. */
+function queueStatus(db: SqliteStore): QueueStatus {
+  const now = Date.now();
+  const pendingAttempts = db.all<{ expiresAt: number }>("attempts", "AND status='pending'").filter(attempt => attempt.expiresAt > now).length;
+  return { portrait: readQueue("portrait"), cutout: readQueue("cutout"), pendingAttempts, at: now };
+}
 
 async function limitedBody(request: Request) {
   const reader = request.body?.getReader();
@@ -53,6 +62,11 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
       const origin = request.headers.get("origin");
       if (origin && origin !== url.origin) throw new StoreError("Origin không được phép.", 403);
       if (url.pathname.startsWith("/api/auth/") && auth) return await auth.handle(request, db);
+      if (url.pathname === "/api/admin/queue") {
+        if (request.method !== "GET") throw new StoreError("Chỉ nhận yêu cầu GET.", 405);
+        if (!auth?.session(request, "admin")) throw new StoreError("Hãy đăng nhập tài khoản quản trị.", 401);
+        return Response.json(queueStatus(db), { headers });
+      }
       if (url.pathname.startsWith("/api/assets/")) {
         if (auth && !auth.session(request, "admin") && !auth.session(request, "employee")) throw new StoreError("Hãy đăng nhập để xem thiệp.", 401);
         if (!["GET", "HEAD"].includes(request.method)) throw new StoreError("Chỉ nhận yêu cầu GET.", 405);
@@ -117,7 +131,7 @@ export function dataProxy(path: string, testMode = false, credentials?: PortalCr
           res.end(JSON.stringify({ error: "Hãy đăng nhập trước khi tạo chân dung." })); return;
         }
       }
-      if (!req.url?.split("?")[0]?.match(/^\/api\/(data|assets|auth)\//)) return next();
+      if (!req.url?.split("?")[0]?.match(/^\/api\/(data|assets|auth|admin)\//)) return next();
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);

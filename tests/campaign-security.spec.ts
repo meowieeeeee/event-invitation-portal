@@ -7,6 +7,9 @@ import { storeService } from "../server/store-service";
 import { CAMPAIGN } from "../src/activate/types";
 import { createPortraitHandler } from "../server/portrait-handler";
 import { CAMPAIGN_COMPOSITION_VERSION } from "../src/campaign/layout";
+import { Limiter } from "../server/concurrency";
+import { registerQueue } from "../server/queue-registry";
+import { QueueStatusSchema } from "../src/campaign/queue-status";
 
 function create() {
   const db = new SqliteStore(":memory:"), auth = new PortalAuth({ username: "manulife", password: "Manulife1" }), handle = createDataHandler(db, false, auth);
@@ -154,4 +157,23 @@ test("Relay chuyển đúng 4 ảnh nhỏ tới Klein 4B và từ chối ảnh t
   form.set("input_image_4", new Blob([pixel], { type: "image/png" }), "extra.png");
   expect((await handle(new Request("http://test.local/api/portrait/generate", { method: "POST", body: form }))).status).toBe(400);
   expect(calls).toBe(1);
+});
+
+test("Hàng chờ chỉ admin đọc được, trả số đang chạy/đang chờ của limiter", async () => {
+  const { db, call, login } = create();
+  const limiter = new Limiter({ concurrency: 1, maxQueue: 5, maxWaitMs: 5_000 });
+  const unregister = registerQueue("portrait", () => { const stats = limiter.stats; return { running: stats.running, queued: stats.queued, capacity: stats.concurrency, maxQueue: stats.maxQueue }; });
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  const jobs = [limiter.run(() => gate), limiter.run(async () => {})];
+  try {
+    expect((await call("/api/admin/queue")).status).toBe(401);
+    const cookie = await login();
+    const response = await call("/api/admin/queue", undefined, cookie);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = QueueStatusSchema.parse(await response.json());
+    expect(body.portrait).toEqual({ running: 1, queued: 1, capacity: 1, maxQueue: 5 });
+    expect(body.pendingAttempts).toBe(0);
+    expect((await call("/api/admin/queue", {}, cookie)).status).toBe(405);
+  } finally { release(); await Promise.all(jobs); unregister(); db.close(); }
 });

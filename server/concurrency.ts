@@ -13,7 +13,7 @@ export class Limiter {
   constructor(private options: LimiterOptions) {
     if (!(options.concurrency >= 1)) throw new RangeError("concurrency must be >= 1");
   }
-  get stats() { return { running: this.running, queued: this.queue.length, concurrency: this.options.concurrency }; }
+  get stats() { return { running: this.running, queued: this.queue.length, concurrency: this.options.concurrency, maxQueue: this.options.maxQueue }; }
   /** Roughly how long a newcomer would wait; used for Retry-After. */
   private retryAfter() { return Math.min(60, 5 + Math.ceil(this.queue.length / this.options.concurrency) * 10); }
 

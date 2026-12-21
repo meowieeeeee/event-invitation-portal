@@ -3,6 +3,7 @@ import { test, expect } from "./fixtures";
 import { BusyError, Limiter } from "../server/concurrency";
 import { createPortraitHandler } from "../server/portrait-handler";
 import { MODELS } from "../src/activate/types";
+import { BUSY_GIVE_UP_MESSAGE, fetchWithBusyRetry } from "../src/campaign/busy-retry";
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const credentials = { account: "a".repeat(32), token: "local-test-token-never-sent" };
@@ -61,4 +62,16 @@ test("Cloudflare quá tải (3040) được thử lại; hết hạn mức (3036
   const quota = createPortraitHandler(async () => { calls++; return Response.json({ success: false, errors: [{ code: 3036 }] }); }, credentials, { retryDelaysMs: [5, 5] });
   const response = await quota(await generateRequest());
   expect(response.status).toBe(429); expect(await response.json()).toMatchObject({ code: "PROVIDER_QUOTA" }); expect(calls).toBe(1);
+});
+
+test("Hết thời gian thử lại khi hàng đầy: báo người dùng bấm lại, không nói hệ thống sẽ tự thử", async () => {
+  let calls = 0, waits = 0, resumed = 0;
+  const busy = async () => { calls++; return Response.json({ error: "Hệ thống sẽ tự thử lại; lượt tạo không bị trừ.", code: "QUEUE_FULL" }, { status: 429, headers: { "Retry-After": "1" } }); };
+  const response = await fetchWithBusyRetry(busy, { maxWaitMs: 2_600, onWait: () => waits++, onResume: () => resumed++ });
+  const body = await response.json();
+  expect(response.status).toBe(429); expect(body.code).toBe("QUEUE_FULL");
+  expect(body.error).toBe(BUSY_GIVE_UP_MESSAGE); expect(body.error).not.toContain("tự thử lại");
+  expect(calls).toBeGreaterThan(1); expect(waits).toBe(calls - 1); expect(resumed).toBe(1);
+  const other = await fetchWithBusyRetry(async () => Response.json({ error: "Khác", code: "OTHER" }, { status: 429 }));
+  expect((await other.json()).error).toBe("Khác");
 });

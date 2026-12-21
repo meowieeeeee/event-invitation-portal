@@ -114,7 +114,13 @@ export class CutoutPool {
     this.workers = Array.from({ length: count }, () => new CutoutWorker(root, python, Math.max(1, options.threads ?? 2)));
     this.maxQueue = Math.max(count, options.maxQueue ?? 24);
   }
-  get stats() { return { workers: this.workers.length, load: this.workers.map(worker => worker.load), deduped: this.jobs.size }; }
+  get stats() { return { workers: this.workers.length, load: this.workers.map(worker => worker.load), deduped: this.jobs.size, maxQueue: this.maxQueue }; }
+  /** Each Python process runs one job at a time; anything beyond that is waiting. */
+  get queueStage() {
+    const running = this.workers.filter(worker => worker.load > 0).length;
+    const total = this.workers.reduce((sum, worker) => sum + worker.load, 0);
+    return { running, queued: total - running, capacity: this.workers.length, maxQueue: this.maxQueue };
+  }
   ready(): Promise<void> { return Promise.all(this.workers.map(worker => worker.ready())).then(() => {}); }
   run(bytes: Uint8Array, analyze = false): Promise<Cutout> {
     const key = `${analyze ? "face:" : "cutout:"}${createHash("sha256").update(bytes).digest("hex")}`, cached = this.cache.get(key);

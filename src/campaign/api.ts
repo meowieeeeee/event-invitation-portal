@@ -4,6 +4,7 @@ import type { EventLocation } from "./locations";
 import { rawDataCall } from "../activate/data-client";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
 import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
+import { QueueStatusSchema, type QueueStatus } from "./queue-status";
 
 const repairs = new Map<string, Promise<EmployeeInvitation>>();
 const needsMatteRepair = (record: EmployeeInvitation) => !!record.portraitSource && (record.portraitMatteVersion ?? 0) < PORTRAIT_MATTE_VERSION;
@@ -31,7 +32,23 @@ export async function authRequest(path: string, body?: unknown): Promise<PortalS
   if (!response.ok) throw new Error(result.error || "Chưa kết nối được máy chủ. Hãy thử lại.");
   return result;
 }
+/** Admin-only live queue counters. Validates the payload at the boundary. */
+async function queueStatus(signal?: AbortSignal): Promise<QueueStatus> {
+  let response: Response;
+  try { response = await fetch("/api/admin/queue", { cache: "no-store", signal }); }
+  catch (error) { if (signal?.aborted) throw error; throw new Error("Không kết nối được máy chủ để đọc hàng chờ."); }
+  const body: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    const message = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : undefined;
+    throw new Error(message || "Chưa đọc được hàng chờ. Hãy thử lại.");
+  }
+  const parsed = QueueStatusSchema.safeParse(body);
+  if (!parsed.success) throw new Error("Máy chủ trả dữ liệu hàng chờ chưa hợp lệ.");
+  return parsed.data;
+}
+
 export const portal = {
+  queue: queueStatus,
   session: () => authRequest("session"),
   login: (role: "admin" | "employee", username: string, password: string) => authRequest(role, { username, password }),
   logout: (role: "admin" | "employee") => authRequest("logout", { role }),

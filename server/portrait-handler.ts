@@ -3,6 +3,7 @@ import type { Plugin } from "vite";
 import { MODELS } from "../src/activate/types.ts";
 import { BusyError, Limiter, type LimiterOptions } from "./concurrency.ts";
 import { requestOrigin } from "./request-url.ts";
+import { registerQueue } from "./queue-registry.ts";
 
 type ErrorDetails = { upstreamStatus?: number; providerCodes?: number[]; requestId?: string; networkCode?: string; code?: string };
 const json = (error: string, status: number, details: ErrorDetails = {}, extraHeaders: Record<string, string> = {}) =>
@@ -269,7 +270,8 @@ export function createPortraitHandler(
 }
 
 export function portraitProxy(defaults: PortraitDefaults = {}, options: PortraitOptions = {}): Plugin {
-  const handle = createPortraitHandler(fetch, defaults, options);
+  const limiter = options.limiter ?? new Limiter({ concurrency: options.concurrency ?? 4, maxQueue: options.maxQueue ?? 40, maxWaitMs: options.maxWaitMs ?? 90_000 });
+  const handle = createPortraitHandler(fetch, defaults, { ...options, limiter });
   const attach = (server: {
     middlewares: {
       use: (
@@ -280,7 +282,13 @@ export function portraitProxy(defaults: PortraitDefaults = {}, options: Portrait
         ) => void,
       ) => unknown;
     };
+    httpServer?: { once: (event: "close", listener: () => void) => unknown } | null;
   }) => {
+    const unregister = registerQueue("portrait", () => {
+      const stats = limiter.stats;
+      return { running: stats.running, queued: stats.queued, capacity: stats.concurrency, maxQueue: stats.maxQueue };
+    });
+    server.httpServer?.once("close", unregister);
     server.middlewares.use(async (req, res, next) => {
       const path = req.url?.split("?")[0];
       if (!path?.startsWith("/api/portrait/")) {
