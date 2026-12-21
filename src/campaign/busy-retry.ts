@@ -1,6 +1,8 @@
-/** Server answers 429 with one of these codes when the image pipeline is momentarily full.
+/** Server answers 429 with one of these codes when a slot is momentarily unavailable.
  * The attempt lease stays alive (heartbeat), so the browser waits and re-sends the same step. */
-const RETRYABLE = new Set(["QUEUE_FULL", "QUEUE_TIMEOUT", "PROVIDER_BUSY"]);
+const RETRYABLE = new Set(["QUEUE_TIMEOUT", "PROVIDER_BUSY"]);
+/** Shown at once when the server queue is full: the browser does not wait or retry. */
+export const QUEUE_FULL_MESSAGE = "Máy chủ đang quá tải, vui lòng thử lại sau";
 /** Shown once the browser stops retrying. The server's own text says "the system will retry",
  * which is no longer true at this point, so it is replaced. */
 export const BUSY_GIVE_UP_MESSAGE = "Hệ thống đang quá tải. Hãy bấm Nhận thư mời để thử lại.";
@@ -26,6 +28,9 @@ export async function fetchWithBusyRetry(send: () => Promise<Response>, { onWait
     const response = await send();
     if (response.status !== 429) return response;
     const body: { code?: string } = await response.clone().json().catch(() => ({}));
+    // Full queue: fail fast with a fixed message instead of waiting in line.
+    if (body.code === "QUEUE_FULL")
+      return Response.json({ error: QUEUE_FULL_MESSAGE, code: body.code }, { status: 429, headers: { "Cache-Control": "no-store" } });
     if (!body.code || !RETRYABLE.has(body.code)) return response;
     const hinted = Number(response.headers.get("Retry-After"));
     const delay = Math.min(30_000, (Number.isFinite(hinted) && hinted > 0 ? hinted * 1000 : 3_000 * round)) + Math.floor(Math.random() * 1_500);

@@ -127,7 +127,7 @@ export class CutoutPool {
     if (cached) return Promise.resolve(cached);
     const existing = this.jobs.get(key); if (existing) return existing;
     const total = this.workers.reduce((sum, worker) => sum + worker.load, 0);
-    if (total >= this.maxQueue) return Promise.reject(new BusyError("Đang có nhiều ảnh chờ tách nền. Hệ thống sẽ tự thử lại; lượt tạo không bị trừ.", "QUEUE_FULL", 10));
+    if (total >= this.maxQueue) return Promise.reject(new BusyError("Máy chủ đang quá tải, vui lòng thử lại sau", "QUEUE_FULL", 10));
     const worker = this.workers.reduce((best, next) => next.load < best.load ? next : best);
     const job = worker.run(bytes, analyze).then(value => {
       this.cache.set(key, value);

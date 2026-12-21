@@ -110,7 +110,7 @@ export async function generatePortrait(
   form.set("prompt", buildPortraitPrompt(selection));
   let response: Response;
   try {
-    // A full queue answers 429 (QUEUE_FULL/QUEUE_TIMEOUT/PROVIDER_BUSY); wait and re-send the same form.
+    // QUEUE_FULL fails at once; QUEUE_TIMEOUT/PROVIDER_BUSY wait and re-send the same form.
     response = await fetchWithBusyRetry(
       () =>
         fetch("/api/portrait/generate", {

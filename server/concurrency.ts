@@ -26,7 +26,7 @@ export class Limiter {
   }
   private wait(signal?: AbortSignal) {
     if (this.queue.length >= this.options.maxQueue)
-      return Promise.reject(new BusyError("Đang có nhiều người tạo ảnh cùng lúc. Hệ thống sẽ tự thử lại; lượt tạo không bị trừ.", "QUEUE_FULL", this.retryAfter()));
+      return Promise.reject(new BusyError("Máy chủ đang quá tải, vui lòng thử lại sau", "QUEUE_FULL", this.retryAfter()));
     return new Promise<void>((resolve, reject) => {
       const waiter: Waiter = {
         start: () => { cleanup(); resolve(); },

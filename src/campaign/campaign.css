@@ -35,7 +35,7 @@ div.campaign-field:last-of-type { border-bottom: 0; }
 .campaign-error { margin: 9px 0 0; padding: 8px 10px; border-radius: 6px; background: #fff0ed; color: #9b2417; font-size: 12px; line-height: 1.6; text-transform: none; }
 .campaign-feedback, .campaign-progress { color: #fff; font-size: 12px; line-height: 1.6; text-align: center; margin: 10px 0 0; }
 .campaign-account-actions { display: flex; justify-content: center; gap: 20px; padding: 3px 12px max(18px, calc(env(safe-area-inset-bottom) + 12px)); }
-.campaign-account-actions button, .campaign-dashboard-link { color: #d0eaff; font-size: 11px; padding: 5px; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+.campaign-dashboard-link { color: #d0eaff; font-size: 11px; padding: 5px; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
 .campaign-access-form { padding-top: 0; }
 .campaign-access-form h2 { font-size: clamp(15px, 4cqw, 20px); text-align: center; margin: 3px 0 10px; color: #fff; }
 .campaign-dashboard-link { display: block; width: fit-content; margin: 3px auto 20px; }
@@ -166,7 +166,10 @@ div.campaign-field:last-of-type { border-bottom: 0; }
 .campaign-result-actions > p { margin: 0; text-align: center; color: #fff; font-size: 13px; }
 .campaign-download:disabled { opacity: .7; cursor: wait; }
 .campaign-result-secondary { flex: none; display: flex; justify-content: center; gap: 10px; }
-.campaign-result-secondary .campaign-secondary { min-height: 40px; padding: 6px 12px; font-size: 12px; }
+.campaign-result-secondary .campaign-secondary { justify-content: center; width: 100%; min-height: 48px; padding: 0 10px; gap: 8px; border: 0; border-radius: 8px; background: #f28b82; color: #3b0d0b; font-size: 14px; font-weight: 700; white-space: nowrap; transition: background-color .15s; }
+.campaign-result-secondary .campaign-secondary:hover:not(:disabled) { background: #f59f97; }
+.campaign-result-secondary .campaign-secondary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.campaign-result-secondary .campaign-secondary:disabled { opacity: .7; cursor: wait; }
 .recipient-gallery { flex: none; min-width: 0; }
 .recipient-gallery h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: #fff; }
 .recipient-gallery h2 span { font-weight: 400; color: #b9d6f5; }
@@ -197,8 +200,13 @@ div.campaign-field:last-of-type { border-bottom: 0; }
 .campaign-hero { position: relative; height: 118cqw; overflow: hidden; }
 .campaign-hero > img { display: block; width: 100%; height: auto; }
 .campaign-hero::after { content: ""; position: absolute; inset: auto 0 0; height: 15cqw; background: linear-gradient(transparent, #030755); pointer-events: none; }
-.campaign-scroll { position: absolute; z-index: 1; bottom: 3cqw; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: 90%; min-height: 44px; padding: 8px 16px; border: 1px solid #79cfff66; border-radius: 24px; color: #d9f5ff; background: #030755b3; font: 500 12px/1.5 "Be Vietnam Pro", sans-serif; }
-.campaign-scroll:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.campaign-scroll { position: absolute; z-index: 1; bottom: 3cqw; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 10px; width: max-content; max-width: 90%; min-height: 46px; padding: 10px 36px; border: 0; border-radius: 0; clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%); background: repeating-linear-gradient(0deg, #ffffff00 0 1px, #ffffff12 1px 2px), linear-gradient(110deg, #008833, #0fe32e 28%, #9bff97 82%, #1ae83d); color: #003f23; font: 800 clamp(13px, 3.6cqw, 16px)/1.2 "Be Vietnam Pro", sans-serif; letter-spacing: .03em; text-transform: uppercase; overflow: hidden; transition: filter .15s; }
+.campaign-scroll::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 35%, #ffffff66 50%, transparent 65%); transform: translateX(-100%); animation: campaign-scroll-shine 3.2s ease-in-out infinite; pointer-events: none; }
+.campaign-scroll svg { flex-shrink: 0; animation: campaign-scroll-bob 1.4s ease-in-out infinite; }
+.campaign-scroll:hover { filter: brightness(1.1); }
+.campaign-scroll:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+@keyframes campaign-scroll-shine { 0%, 55% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+@keyframes campaign-scroll-bob { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(3px); } }
 .campaign-form { margin-inline: 5%; scroll-margin-top: 16px; padding-bottom: 18px; }
 .campaign-form-panel { padding: 18px 16px; background: linear-gradient(135deg, #1559b8ee, #07177aee 60%, #0734b9ee); box-shadow: inset 0 0 16px #79aaff33, 0 0 12px #3487ff66; }
 .campaign-field { grid-template-columns: 1fr; gap: 8px; padding: 10px 0; }
@@ -216,10 +224,15 @@ div.campaign-field:last-of-type { border-bottom: 0; }
 .campaign-upload { min-height: 48px; height: auto; border-radius: 12px; font-size: 14px; font-weight: 600; }
 .campaign-file-name { margin-left: 0; }
 .campaign-submit { width: 90%; min-height: 52px; margin-top: 20px; }
-.campaign-account-actions { flex-wrap: wrap; padding-bottom: max(28px, env(safe-area-inset-bottom)); }
-.campaign-account-actions button { min-height: 44px; font-size: 13px; }
+.campaign-account-actions { flex-wrap: wrap; gap: 10px; width: 90%; margin: 14px auto 0; padding: 0 0 max(28px, env(safe-area-inset-bottom)); }
+.campaign-account-actions button { flex: 1 1 140px; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 0; clip-path: polygon(6% 0, 100% 0, 94% 100%, 0 100%); font: 700 13px/1.2 "Be Vietnam Pro", sans-serif; text-transform: uppercase; text-align: center; transition: filter .15s; }
+.campaign-account-actions .is-view { background: linear-gradient(110deg, #0434e9, #2f8fff 60%, #47d9ff); color: #fff; }
+.campaign-account-actions .is-logout { background: linear-gradient(110deg, #e2685f, #f28b82 60%, #f7aaa3); color: #3b0d0b; }
+.campaign-account-actions button:hover:not(:disabled) { filter: brightness(1.1); }
+.campaign-account-actions button:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+.campaign-account-actions button:disabled { opacity: .7; cursor: wait; }
 @media (min-width: 400px) { .campaign-field:not(.campaign-choice-field) { grid-template-columns: 105px minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { .campaign-scroll { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { .campaign-scroll { scroll-behavior: auto; } .campaign-scroll::after, .campaign-scroll svg { animation: none; } }
 
 /* ===== Dashboard mobile ===== */
 .dashboard-cards { display: none; }
@@ -333,3 +346,24 @@ div.campaign-field:last-of-type { border-bottom: 0; }
 .campaign-queue-warning { color: #ffd08a; font-weight: 600; }
 @keyframes campaign-queue-flip { 0%, 40% { transform: rotate(0); } 50%, 90% { transform: rotate(180deg); } 100% { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .campaign-queue-icon { animation: none; } }
+
+/* Gợi ý chọn ảnh dưới nút tải ảnh */
+.campaign-photo-field { align-items: start; }
+.campaign-photo-field > span:first-child { padding-top: 14px; }
+.campaign-photo-cell { display: grid; gap: 10px; min-width: 0; }
+.campaign-photo-hint { display: grid; gap: 6px; margin: 0; padding: 10px 12px; list-style: none; border-radius: 10px; background: #040d8099; border: 1px dashed #72baff66; }
+.campaign-photo-hint li { display: flex; align-items: flex-start; gap: 8px; color: #dbe9ff; font-size: 12.5px; line-height: 1.45; }
+.campaign-photo-hint svg { flex-shrink: 0; margin-top: 2px; color: #79ff89; }
+
+/* Số lượt tạo ảnh còn lại */
+.campaign-quota { --quota-left: #79ff89; --quota-used: #ffffff40; --quota-pending: #ffd08a; display: flex; align-items: center; justify-content: center; gap: 10px; color: #dbe9ff; font-size: 13px; line-height: 1.4; }
+.campaign-quota p { margin: 0; }
+.campaign-quota strong { color: var(--quota-left); font-size: 15px; font-variant-numeric: tabular-nums; }
+.campaign-quota small { color: var(--quota-pending); font-size: 12px; }
+.campaign-quota.is-empty strong { color: #ffb3b3; }
+.campaign-quota-dots { display: inline-flex; gap: 5px; }
+.campaign-quota-dots span { width: 9px; height: 9px; border-radius: 50%; background: var(--quota-left); box-shadow: 0 0 6px #79ff8988; }
+.campaign-quota-dots .is-used { background: var(--quota-used); box-shadow: none; }
+.campaign-quota-dots .is-pending { background: var(--quota-pending); box-shadow: none; }
+.campaign-quota-result { flex: none; margin: 10px 0 4px; }
+.campaign-quota-form { justify-content: flex-start; margin-top: 12px; }

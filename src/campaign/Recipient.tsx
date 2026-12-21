@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, Download, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
+import { ArrowDown, Download, Eye, LoaderCircle, LogOut, RefreshCw, SunMedium, UserRound } from "lucide-react";
 import { validateImage } from "../activate/images";
 import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
@@ -10,6 +10,7 @@ import { GENERATION_LIMIT } from "../activate/employees/types";
 import { portal } from "./api";
 import type { QueueWatcher } from "./busy-retry";
 import { QueueWaitNotice } from "./QueueWaitNotice";
+import { GenerationQuota } from "./GenerationQuota";
 import { CAMPAIGN_ASSETS, LOCATIONS } from "./locations";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION, composeInvitation } from "./composition";
 import { generateEventPortrait, randomSeed } from "./generation";
@@ -29,7 +30,7 @@ export function CampaignFrame({ children, login = false }: { children: ReactNode
       <button type="button" className="campaign-scroll" onClick={event => {
         const form = event.currentTarget.closest(".campaign-stage")?.querySelector(".campaign-form");
         form?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
-      }}> {login ? "Đăng nhập nhận thư mời" : "Tạo thư mời của bạn"}<ArrowDown size={16} aria-hidden="true" /></button>
+      }}>{login ? "Đăng nhập nhận thư mời" : "Tạo thư mời của bạn"}<ArrowDown size={18} strokeWidth={2.5} aria-hidden="true" /></button>
     </header>
     <span className="visually-hidden">Manulife · Kỷ nguyên xanh · Stronger Faster Better</span>
     {children}
@@ -158,6 +159,7 @@ export default function Recipient() {
     <h1 className="visually-hidden">Thư mời của {card.name}</h1>
     {/* One screen: centered preview, strip of generated cards, download, then logout. */}
     <div className="campaign-result-preview"><ImagePreview blob={card.preview} alt={`Thư mời ${card.name}${card.campaign ? ` · ${LOCATIONS[card.campaign.location].label}` : ""}`} /></div>
+    <GenerationQuota className="campaign-quota-result" limit={limit} generated={employee.generated} pending={employee.pending} />
     <RecipientGallery employee={employee} choosing={choosing} onChoose={image => void choose(image)} />
     <div className="campaign-result-actions">{choosing && <p role="status">Đang đổi thư mời…</p>}
       <div className="campaign-result-buttons">
@@ -168,7 +170,7 @@ export default function Recipient() {
       {error && <p className="campaign-error" role="alert">{error}</p>}
     </div>
     <div className="campaign-result-secondary">
-      <button className="campaign-secondary" disabled={choosing} onClick={() => void logout()}><LogOut size={16} />Đăng xuất</button>
+      <button className="campaign-secondary" disabled={choosing} onClick={() => void logout()}><LogOut size={18} />Đăng xuất</button>
     </div>
   </section></main>;
   return <CampaignFrame>
@@ -183,24 +185,30 @@ export default function Recipient() {
           ? <label className="campaign-field"><span>Địa điểm</span><input value={LOCATIONS[location].label} readOnly aria-readonly="true" title="Địa điểm bạn được mời tham dự" /></label>
           : <LocationPicker value={location} onChange={setLocation} disabled={busy} />}
         <PosePicker value={pose} onChange={setPose} disabled={busy} />
-        <div className="campaign-field"><span id="campaign-photo-label">Ảnh của bạn</span><label className={`campaign-upload ${original ? "has-photo" : ""}`}>
-          <input type="file" aria-labelledby="campaign-photo-label" accept="image/png,image/jpeg" disabled={busy || checkingImage} onChange={event => {
+        <div className="campaign-field campaign-photo-field"><span id="campaign-photo-label">Ảnh của bạn</span><div className="campaign-photo-cell"><label className={`campaign-upload ${original ? "has-photo" : ""}`}>
+          <input type="file" aria-labelledby="campaign-photo-label" aria-describedby="campaign-photo-hint" accept="image/png,image/jpeg" disabled={busy || checkingImage} onChange={event => {
             const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
             const id = ++uploading.current; setCheckingImage(true); setError("");
             void validateImage(file).then(blob => { if (id === uploading.current) { setOriginal(blob); setFileName(file.name); } })
               .catch(error => { if (id === uploading.current) setError(message(error)); }).finally(() => { if (id === uploading.current) setCheckingImage(false); });
           }} />
           <span>{checkingImage ? "Đang kiểm tra…" : original ? "Chọn ảnh" : "Tải ảnh lên"}</span>
-        </label></div>
+        </label>
+        {/* Guidance for the face detector + identity reference: one frontal, well-lit face. */}
+        <ul id="campaign-photo-hint" className="campaign-photo-hint" aria-label="Gợi ý chọn ảnh">
+          <li><UserRound size={15} aria-hidden="true" />Ảnh chân dung, rõ mặt, từ bụng trở lên</li>
+          <li><Eye size={15} aria-hidden="true" />Mắt nhìn thẳng vào camera</li>
+          <li><SunMedium size={15} aria-hidden="true" />Chỉ một người, đủ sáng, không đeo kính râm</li>
+        </ul></div></div>
         {fileName && <p className="campaign-file-name" title={fileName}>{fileName}</p>}
+        <GenerationQuota className="campaign-quota-form" limit={limit} generated={employee.generated} pending={employee.pending} />
 
         {error && <p className="campaign-error" role="alert">{error}</p>}
         {employee.pending > 0 && !busy && <p className="campaign-feedback" role="status">Ảnh đang được tạo ở phiên khác. Hãy chờ hoàn tất.</p>}
-        {employee.generated >= limit && <p className="campaign-feedback">Bạn đã hết lượt tạo ảnh ({employee.generated}/{limit}).</p>}
       </div>
       <button className="campaign-submit" disabled={busy || checkingImage || !original || !location || remaining <= 0}>{busy ? <><LoaderCircle size={18} className="spin" />Đang tạo thư mời…</> : "Nhận thư mời"}</button>
       {queuedSince !== undefined ? <QueueWaitNotice since={queuedSince} /> : status && <p className="campaign-progress" role="status" aria-live="polite">{status}</p>}
     </form>
-    <div className="campaign-account-actions">{card && <button type="button" onClick={() => setShowResult(true)}>Xem thư mời đã nhận</button>}<button type="button" disabled={busy} onClick={() => void logout()}>Đăng xuất</button></div>
+    <div className="campaign-account-actions">{card && <button type="button" className="is-view" onClick={() => setShowResult(true)}>Xem thư mời đã nhận</button>}<button type="button" className="is-logout" disabled={busy} onClick={() => void logout()}>Đăng xuất</button></div>
   </CampaignFrame>;
 }
