@@ -27,10 +27,11 @@ export function CampaignFrame({ children, login = false }: { children: ReactNode
   return <main className={`campaign-screen ${login ? "campaign-login" : ""}`}><section className="campaign-stage">
     <header className="campaign-hero">
       <img src={CAMPAIGN_ASSETS.background} alt="Manulife · Kỷ nguyên xanh · Stronger Faster Better" fetchPriority="high" />
-      <button type="button" className="campaign-scroll" onClick={event => {
+      {/* The login screen has no scroll CTA: the sign-in form sits right below the hero. */}
+      {!login && <button type="button" className="campaign-scroll" onClick={event => {
         const form = event.currentTarget.closest(".campaign-stage")?.querySelector(".campaign-form");
         form?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
-      }}>{login ? "Đăng nhập nhận thư mời" : "Tạo thư mời của bạn"}<ArrowDown size={18} strokeWidth={2.5} aria-hidden="true" /></button>
+      }}>Tạo thư mời của bạn<ArrowDown size={18} strokeWidth={2.5} aria-hidden="true" /></button>}
     </header>
     <span className="visually-hidden">Manulife · Kỷ nguyên xanh · Stronger Faster Better</span>
     {children}
