@@ -16,6 +16,10 @@ import {
 import { CONCEPTS, MAX_CONCEPT_DESCRIPTION, normalizeAI } from "./concepts";
 import { poseReferenceImages } from "./pose-reference";
 import { ensureCutoutReady } from "./portrait-cutout";
+import { fetchWithBusyRetry } from "../campaign/busy-retry";
+
+/** Server queue wait (PORTRAIT_MAX_WAIT_MS 120 s) + upstream budget (170 s), under the 300 s reverse-proxy timeout. */
+const GENERATE_TIMEOUT_MS = 295_000;
 
 export const PORTRAIT_PROMPT_VERSION = 10;
 
@@ -71,6 +75,8 @@ export async function generatePortrait(
   original: Blob,
   background: Blob,
   session: SessionAI,
+  /** Shown to the guest while the server queue is full and the request is being re-sent. */
+  onWait?: (message: string) => void,
 ): Promise<PortraitResult> {
   const settings = normalizeAI(session);
   if (settings.concept === "custom" && !settings.conceptDescription)
@@ -104,12 +110,17 @@ export async function generatePortrait(
   form.set("prompt", buildPortraitPrompt(selection));
   let response: Response;
   try {
-    response = await fetch("/api/portrait/generate", {
-      method: "POST",
-      // Credentials are fixed on the server; the browser never receives the token.
-      body: form,
-      signal: AbortSignal.timeout(160_000),
-    });
+    // A full queue answers 429 (QUEUE_FULL/QUEUE_TIMEOUT/PROVIDER_BUSY); wait and re-send the same form.
+    response = await fetchWithBusyRetry(
+      () =>
+        fetch("/api/portrait/generate", {
+          method: "POST",
+          // Credentials are fixed on the server; the browser never receives the token.
+          body: form,
+          signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
+        }),
+      { onWait, maxWaitMs: 10 * 60_000 },
+    );
   } catch {
     throw new Error(
       "Không kết nối được dịch vụ chân dung hoặc đã quá thời gian chờ. Dữ liệu đã nhập vẫn được giữ.",

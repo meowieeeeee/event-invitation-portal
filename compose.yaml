@@ -28,6 +28,9 @@ services:
       # Toàn bộ ảnh (gốc, chân dung AI, tách nền, thiệp)
       - ${IMAGE_DIR:-/volume4/Bigboy/docker/invitation-image}:/app/images
     stop_grace_period: 30s
+    # NAS 3,2 GB RAM: giữ ~1,4 GB cho DSM; không swap để container restart thay vì làm treo NAS.
+    mem_limit: 1800m
+    memswap_limit: 1800m
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

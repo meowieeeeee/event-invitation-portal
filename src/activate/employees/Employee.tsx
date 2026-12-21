@@ -110,7 +110,7 @@ function EmployeeWorkspace({ employeeId }: { employeeId: string }) {
       const background = await resolveInvitationBackground(settings);
       const now = Date.now();
       const base: EmployeeInvitation = { id: attempt.invitationId, employeeId, code: uuid(), eventId: CAMPAIGN.id, name: employee.name, agency: "", original, background, backgroundRevision: settings.backgroundRevision, sourceVersion: 1, revision: 0, rsvp: "pending", createdAt: now, updatedAt: now };
-      const invitation = await withPortrait(base, await generatePortrait(original, background, settings));
+      const invitation = await withPortrait(base, await generatePortrait(original, background, settings, setStatus));
       await completeGeneration(attempt.id, invitation as EmployeeInvitation);
       if (mounted.current) {
         setStatus("Đã tạo ảnh. Hãy chọn ảnh bạn muốn dùng trên thiệp.");
