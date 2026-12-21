@@ -2,19 +2,21 @@ import { readFile } from "node:fs/promises";
 import { test, expect } from "./fixtures";
 import { BusyError, Limiter } from "../server/concurrency";
 import { createPortraitHandler } from "../server/portrait-handler";
+import { bflMock, bflSubmitted } from "./helpers/bfl";
 import { MODELS } from "../src/activate/types";
 import { BUSY_GIVE_UP_MESSAGE, QUEUE_FULL_MESSAGE, fetchWithBusyRetry } from "../src/campaign/busy-retry";
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const credentials = { account: "a".repeat(32), token: "local-test-token-never-sent" };
+const credentials = { apiKey: "local-test-key-never-sent" };
 async function generateRequest(signal?: AbortSignal) {
   const image = new Blob([await readFile("public/demo/portrait-2.png")], { type: "image/png" });
   const form = new FormData();
-  form.set("model", MODELS.klein4b); form.set("prompt", "Event portrait");
+  form.set("model", MODELS.flux31Fast); form.set("prompt", "Event portrait");
   for (const field of ["input_image_0", "input_image_1", "input_image_2"]) form.set(field, image, `${field}.png`);
   return new Request("http://local.test/api/portrait/generate", { method: "POST", body: form, signal });
 }
-const ok = async () => Response.json({ success: true, result: { image: (await readFile("public/demo/portrait-2.png")).toString("base64") } });
+const ok = bflSubmitted;
+const mock = async (submit: typeof fetch) => bflMock(await readFile("public/demo/portrait-2.png"), submit);
 
 test("Hàng đợi FIFO giới hạn số việc chạy song song, báo đầy/quá hạn và giải phóng slot", async () => {
   const limiter = new Limiter({ concurrency: 2, maxQueue: 3, maxWaitMs: 2_000 });
@@ -31,9 +33,9 @@ test("Hàng đợi FIFO giới hạn số việc chạy song song, báo đầy/q
   expect(slow.stats).toMatchObject({ running: 0, queued: 0 });
 });
 
-test("10 người tạo cùng lúc: relay xếp hàng, không vượt giới hạn gọi Cloudflare và đều thành công", async () => {
+test("10 người tạo cùng lúc: relay xếp hàng, không vượt giới hạn gọi BFL và đều thành công", async () => {
   let inflight = 0, peak = 0, calls = 0;
-  const handle = createPortraitHandler(async () => { calls++; inflight++; peak = Math.max(peak, inflight); await sleep(60); inflight--; return ok(); }, credentials, { concurrency: 3, maxQueue: 20, maxWaitMs: 10_000 });
+  const handle = createPortraitHandler(await mock(async () => { calls++; inflight++; peak = Math.max(peak, inflight); await sleep(60); inflight--; return ok(); }), credentials, { concurrency: 3, maxQueue: 20, maxWaitMs: 10_000 });
   const responses = await Promise.all(await Promise.all(Array.from({ length: 10 }, async () => handle(await generateRequest()))));
   expect(responses.map(response => response.status)).toEqual(Array(10).fill(200));
   expect(peak).toBe(3); expect(calls).toBe(10);
@@ -41,7 +43,7 @@ test("10 người tạo cùng lúc: relay xếp hàng, không vượt giới h�
 
 test("Hàng đầy trả 429 QUEUE_FULL kèm Retry-After; người rời trang không chiếm lượt gọi", async () => {
   let calls = 0;
-  const handle = createPortraitHandler(async () => { calls++; await sleep(150); return ok(); }, credentials, { concurrency: 1, maxQueue: 1, maxWaitMs: 10_000 });
+  const handle = createPortraitHandler(await mock(async () => { calls++; await sleep(150); return ok(); }), credentials, { concurrency: 1, maxQueue: 1, maxWaitMs: 10_000 });
   const [first, second, third] = await Promise.all([handle(await generateRequest()), handle(await generateRequest()), handle(await generateRequest())]);
   expect([first.status, second.status, third.status]).toEqual([200, 200, 429]);
   expect(await third.json()).toMatchObject({ code: "QUEUE_FULL" });
@@ -54,12 +56,12 @@ test("Hàng đầy trả 429 QUEUE_FULL kèm Retry-After; người rời trang k
   expect((await queued).status).toBe(499); expect((await busy).status).toBe(200); expect(calls).toBe(1);
 });
 
-test("Cloudflare quá tải (3040) được thử lại; hết hạn mức (3036) không thử lại", async () => {
+test("BFL quá tải (429) được thử lại; hết hạn mức (402) không thử lại", async () => {
   let calls = 0;
-  const overloaded = createPortraitHandler(async () => ++calls < 3 ? Response.json({ success: false, errors: [{ code: 3040 }] }, { status: 429 }) : ok(), credentials, { retryDelaysMs: [5, 5] });
+  const overloaded = createPortraitHandler(await mock(async () => ++calls < 3 ? new Response(null, { status: 429 }) : ok()), credentials, { retryDelaysMs: [5, 5] });
   expect((await overloaded(await generateRequest())).status).toBe(200); expect(calls).toBe(3);
   calls = 0;
-  const quota = createPortraitHandler(async () => { calls++; return Response.json({ success: false, errors: [{ code: 3036 }] }); }, credentials, { retryDelaysMs: [5, 5] });
+  const quota = createPortraitHandler(await mock(async () => { calls++; return new Response(null, { status: 402 }); }), credentials, { retryDelaysMs: [5, 5] });
   const response = await quota(await generateRequest());
   expect(response.status).toBe(429); expect(await response.json()).toMatchObject({ code: "PROVIDER_QUOTA" }); expect(calls).toBe(1);
 });

@@ -9,7 +9,7 @@
 
 ## Cài và chạy local
 
-Dùng Node **22.23.4** theo `.nvmrc` (tối thiểu 22.13, có `node:sqlite`) và Python **3.12**. Cần Internet khi cài thư viện/model và gọi Cloudflare.
+Dùng Node **22.23.4** theo `.nvmrc` (tối thiểu 22.13, có `node:sqlite`) và Python **3.12**. Cần Internet khi cài thư viện/model và gọi BFL.
 
 ```sh
 nvm install
@@ -32,6 +32,8 @@ Các biến nằm trong `.env.local`, chỉ đọc phía server, không thêm ti
 ```dotenv
 ADMIN_USERNAME=manulife
 ADMIN_PASSWORD=Manulife1
+BFL_API_KEY=
+# Optional: chỉ dùng cho tra cứu logo công ty
 CLOUDFLARE_ACCOUNT_ID=
 CLOUDFLARE_API_TOKEN=
 EVENT_PORTAL_DB_PATH=data/event-portal.sqlite
@@ -57,7 +59,7 @@ Mã nhân viên dùng đăng nhập, độc lập với mã đại lý nhập tr
 
 1. Nhân viên điền tên, tên đại lý, mã đại lý và upload JPG/PNG tối đa 5 MB, 40 megapixel.
 2. Server xác thực lượt tạo, tìm mặt và chuẩn bị ảnh tham chiếu. Ảnh không có mặt rõ hoặc có nhiều mặt bị từ chối.
-3. Cloudflare tạo avatar mặc áo xanh theo một pose được chọn ngẫu nhiên: Stronger, Faster hoặc Better.
+3. BFL tạo avatar mặc áo xanh theo một pose được chọn ngẫu nhiên: Stronger, Faster hoặc Better.
 4. Python tách nền, trình duyệt ghép avatar với background đúng địa điểm, tên/đại lý và KV thành PNG 1080×1920.
 5. Server lưu kết quả và thời điểm nhận trong cùng transaction. Mỗi nhân viên tối đa 5 kết quả thành công; lỗi không trừ lượt. Không tự retry API tạo ảnh.
 
@@ -67,7 +69,7 @@ Trên desktop, thư mời đang chọn nằm bên trái và bộ ảnh/nút thao
 
 | Bước | Công nghệ |
 | --- | --- |
-| Tạo avatar | Cloudflare `@cf/black-forest-labs/flux-2-klein-4b` |
+| Tạo avatar | Black Forest Labs `flux-3.1-image`, `mode: fast` |
 | Tìm khuôn mặt | YuNet + OpenCV, CPU local; kiểm tra landmarks, không nhận diện danh tính |
 | Tách nền | U²-Net-P + rembg, CPU local |
 | Ghép thiệp | Canvas trong trình duyệt |
@@ -112,9 +114,9 @@ npm run preview -- --port 4173 --strictPort
 npm test
 ```
 
-Preview có API SQLite/Cloudflare/Python nhưng chỉ phục vụ xem thử bản build. Production cần server API riêng; không chỉ upload `dist/`. Xem [đề xuất deploy](docs/DE-XUAT-DEPLOY.md).
+Preview có API SQLite/BFL/Python nhưng chỉ phục vụ xem thử bản build. Production cần server API riêng; không chỉ upload `dist/`. Xem [đề xuất deploy](docs/DE-XUAT-DEPLOY.md).
 
-`npm test` build/typecheck rồi chạy project Playwright `campaign` bằng Google Chrome, server cổng 5175 và SQLite tạm. Cloudflare được mock; xử lý local chạy thật, không tự phát sinh phí tạo ảnh. Các bài `activate*.spec.ts` thuộc project `legacy`, giữ để kiểm tra chọn lọc và không chạy mặc định.
+`npm test` build/typecheck rồi chạy project Playwright `campaign` bằng Google Chrome, server cổng 5175 và SQLite tạm. BFL được mock; xử lý local chạy thật, không tự phát sinh phí tạo ảnh. Các bài `activate*.spec.ts` thuộc project `legacy`, giữ để kiểm tra chọn lọc và không chạy mặc định.
 
 ## Cấu trúc
 
@@ -128,3 +130,5 @@ Preview có API SQLite/Cloudflare/Python nhưng chỉ phục vụ xem thử bả
 - `tests/`: kiểm thử, helper và fixture.
 
 Khi gửi source hoặc build Docker image, loại `.env.local`, `data/`, `node_modules/`, `.venv-cutout/`, `.cutout-models/`, `dist/` và kết quả test. Giữ `.env.example`, lockfile, asset, model YuNet và giấy phép; máy nhận cài lại bằng hướng dẫn trên. Dữ liệu cần chuyển riêng bằng bản sao lưu nhất quán.
+
+Tạo chân dung dùng [FLUX 3.1 Image](https://docs.bfl.ai/flux_3_1/flux31_image_overview) qua BFL API với `mode: fast`. Điền `BFL_API_KEY` trong `.env.local`, rồi khởi động lại `npm run dev`. Docker/NAS: điền key trong `.env`, rồi chạy `docker compose up -d --build`. Key chỉ dùng phía server, không đặt tiền tố `VITE_`.

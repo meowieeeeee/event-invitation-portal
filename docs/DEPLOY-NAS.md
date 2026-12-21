@@ -20,8 +20,7 @@ Trình duyệt ──https──> DSM Reverse Proxy ──http:8080──> event
 ```dotenv
 ADMIN_USERNAME=manulife
 ADMIN_PASSWORD=<mật khẩu mạnh>
-CLOUDFLARE_ACCOUNT_ID=<account id>
-CLOUDFLARE_API_TOKEN=<token Workers AI>
+BFL_API_KEY=<API key từ dashboard.bfl.ai>
 # Tùy chọn
 HOST_PORT=8080
 PORTRAIT_CONCURRENCY=4
@@ -54,7 +53,7 @@ Control Panel → Login Portal → Advanced → **Reverse Proxy** → Create:
 | Custom Header | Create → *WebSocket* không cần; thêm `X-Forwarded-Proto` = `$scheme` |
 | Advanced Settings | Proxy connection / send / read timeout: **300** giây |
 
-Timeout mặc định 60 s không đủ: một lượt tạo chân dung có thể xếp hàng ~90 s + gọi Cloudflare ~170 s.
+Timeout mặc định 60 s không đủ: một lượt tạo chân dung có thể xếp hàng ~90 s + gọi BFL ~170 s.
 Gắn chứng chỉ Let's Encrypt tại Control Panel → Security → Certificate. Compose đã bật `TRUST_PROXY=1`
 nên cookie đăng nhập có cờ `Secure` và kiểm tra Origin dùng đúng `https://`.
 

@@ -12,8 +12,10 @@ const json = (error: string, status: number, details: ErrorDetails = {}, extraHe
     { status, headers: { "Cache-Control": "no-store", ...extraHeaders } },
   );
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
-  const timer = setTimeout(resolve, ms);
-  signal?.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+  signal?.throwIfAborted();
+  const onAbort = () => { clearTimeout(timer); reject(signal?.reason); };
+  const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+  signal?.addEventListener("abort", onAbort, { once: true });
 });
 async function limitedBody(request: Request) {
   const reader = request.body?.getReader();
@@ -66,10 +68,10 @@ function imageDimensions(bytes: Uint8Array): [number, number] | undefined {
     pos += length;
   }
 }
-export type PortraitDefaults = { account?: string; token?: string };
+export type PortraitDefaults = { apiKey?: string };
 export type PortraitOptions = Partial<LimiterOptions> & {
   limiter?: Limiter;
-  /** Delays before re-sending a request Cloudflare rejected as overloaded/rate-limited. */
+  /** Delays before re-sending a request BFL rejected as overloaded/rate-limited. */
   retryDelaysMs?: number[];
   /** Upper bound for the whole upstream phase (all retries) once a slot is held. */
   upstreamBudgetMs?: number;
@@ -84,17 +86,9 @@ export function createPortraitHandler(
   const budgetMs = options.upstreamBudgetMs ?? 170_000;
   return async (request: Request): Promise<Response> => {
     if (request.method !== "POST") return json("Chỉ nhận yêu cầu POST.", 405);
-    const { account, token } = defaults;
-    if (
-      !account ||
-      !/^[a-f\d]{32}$/i.test(account) ||
-      !token ||
-      token.length < 15
-    )
-      return json(
-        "Dịch vụ chân dung chưa có cấu hình Cloudflare hợp lệ trên máy chủ.",
-        401,
-      );
+    const apiKey = defaults.apiKey?.trim();
+    if (!apiKey || /[\r\n]/.test(apiKey))
+      return json("Dịch vụ chân dung chưa có BFL_API_KEY hợp lệ trên máy chủ.", 401);
     if (!request.headers.get("content-type")?.startsWith("multipart/form-data"))
       return json("Cần gửi ảnh bằng FormData.", 415);
     try {
@@ -117,11 +111,11 @@ export function createPortraitHandler(
         )
       )
         return json("Yêu cầu chứa trường ngoài cấu hình tạo chân dung.", 400);
-      const model = form.get("model") ?? MODELS.klein4b,
+      const model = form.get("model") ?? MODELS.flux31Fast,
         prompt = form.get("prompt"),
         seed = form.get("seed");
       if (
-        model !== MODELS.klein4b ||
+        model !== MODELS.flux31Fast ||
         typeof prompt !== "string" ||
         !prompt.trim() ||
         prompt.length > 4000
@@ -139,7 +133,7 @@ export function createPortraitHandler(
       input.set("width", "768");
       input.set("height", "1024");
       if (seed !== null) input.set("seed", seed);
-      // Klein 4B supports four reference slots, all below 512px.
+      // Preserve the four reference slots used by the portrait clients.
       for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) {
         const file = form.get(key);
         if (!file && key !== "input_image_0") continue;
@@ -164,7 +158,7 @@ export function createPortraitHandler(
         );
       }
       // Validation above runs before queueing; only the provider call holds a slot.
-      return await limiter.run(() => relay(input, account, token, model as string, request.signal), request.signal);
+      return await limiter.run(() => relay(input, apiKey, request.signal), request.signal);
     } catch (error) {
       if (error instanceof BusyError)
         return json(error.message, 429, { code: error.code }, { "Retry-After": String(error.retryAfterSec) });
@@ -183,88 +177,95 @@ export function createPortraitHandler(
     }
   };
 
-  async function relay(input: FormData, account: string, token: string, model: string, clientSignal: AbortSignal): Promise<Response> {
-    const deadline = Date.now() + budgetMs;
-    for (let attempt = 0; ; attempt++) {
-      let response: Response;
-      try {
-        response = await fetcher(
-          `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`,
-          {
-            method: "POST",
-            headers: { Authorization: `Bearer ${token}` },
-            body: input,
-            // Stop paying for a slot when the guest closed the tab.
-            signal: AbortSignal.any([AbortSignal.timeout(Math.max(1_000, Math.min(150_000, deadline - Date.now()))), clientSignal]),
-          },
-        );
-      } catch (error) {
-        if (clientSignal.aborted) throw error;
-        if (error instanceof Error && error.name === "TimeoutError")
-          return json("Dịch vụ AI quá thời gian chờ. Hãy thử lại sau; lượt lỗi không bị trừ.", 504);
-        const cause = (error as { cause?: { code?: unknown } })?.cause;
-        const code = typeof cause?.code === "string" && /^[A-Z0-9_]{3,40}$/.test(cause.code) ? cause.code : undefined;
-        return json(`Mất kết nối từ máy chủ tới Cloudflare${code ? ` (${code})` : ""}. Hãy kiểm tra kết nối rồi thử lại.`, 502, { networkCode: code });
+  async function relay(input: FormData, apiKey: string, clientSignal: AbortSignal): Promise<Response> {
+    const signal = AbortSignal.any([AbortSignal.timeout(budgetMs), clientSignal]);
+    const headers = { "x-key": apiKey, "Content-Type": "application/json" };
+    const images: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const image = input.get(`input_image_${i}`);
+      if (image instanceof Blob) images.push(`data:${image.type};base64,${Buffer.from(await image.arrayBuffer()).toString("base64")}`);
+    }
+    const payload = JSON.stringify({
+      prompt: input.get("prompt"), images, mode: "fast", width: 768, height: 1024,
+      // FLUX 3.1 does not expose a seed parameter; retain it only in saved client metadata.
+      output_format: "png",
+    });
+    const providerError = (status: number) => {
+      const details = { upstreamStatus: status };
+      if (status === 401 || status === 403) return json("BFL từ chối API key hoặc quyền sử dụng model. Hãy kiểm tra BFL_API_KEY.", 403, details);
+      if (status === 402) return json("Tài khoản BFL đã hết hạn mức tạo ảnh.", 429, { ...details, code: "PROVIDER_QUOTA" });
+      if (status === 429) return json("BFL đang quá tải. Hãy thử lại sau.", 429, { ...details, code: "PROVIDER_BUSY" });
+      if (status === 408 || status === 504) return json("BFL quá thời gian xử lý ảnh. Hãy thử lại sau.", 504, details);
+      return json("BFL từ chối yêu cầu hoặc gặp lỗi khi tạo ảnh. Hãy thử lại sau.", 502, details);
+    };
+    // Only send the API key to BFL API hosts, never to image delivery URLs.
+    const trustedURL = (value: unknown, polling: boolean) => {
+      if (typeof value !== "string") throw new Error("Invalid provider URL");
+      const url = new URL(value);
+      const allowed = polling
+        ? /^(?:api|api\.[a-z0-9-]+|api-[a-z0-9-]+)\.bfl\.ai$/.test(url.hostname)
+        : url.hostname === "delivery.bfl.ai" || url.hostname.endsWith(".bfl.ai");
+      if (url.protocol !== "https:" || url.username || url.password || url.port || !allowed) throw new Error("Invalid provider URL");
+      return url;
+    };
+    try {
+      let submitted: Response;
+      for (let attempt = 0; ; attempt++) {
+        submitted = await fetcher("https://api.bfl.ai/v1/flux-3.1-image", { method: "POST", headers, body: payload, signal, redirect: "error" });
+        const delay = retryDelays[attempt];
+        if (submitted.status !== 429 || delay === undefined) break;
+        await submitted.body?.cancel();
+        await sleep(delay, signal);
       }
-      const data = (await response.json().catch(() => ({}))) as {
-        success?: boolean;
-        result?: { image?: string };
-        errors?: { code?: number | string; message?: string }[];
-      };
-      const errors = Array.isArray(data?.errors) ? data.errors : [];
-      const codes = [...new Set(errors.map(error => String(error.code ?? "")).filter(code => /^\d{1,8}$/.test(code)).map(Number))];
-      const errorText = errors.map(error => typeof error.message === "string" ? error.message : "").join(" ");
-      const quota = codes.includes(3036) || /quota|neuron|daily.*(?:limit|allocation)/i.test(errorText);
-      const transient = !quota && (codes.includes(3040) || response.status === 429 || /rate.?limit/i.test(errorText));
-      const delay = retryDelays[attempt];
-      if (transient && delay !== undefined && Date.now() + delay + 20_000 < deadline) {
-        await sleep(delay + Math.floor(Math.random() * 1_000), clientSignal);
-        continue;
+      if (!submitted.ok) return providerError(submitted.status);
+      const job = await submitted.json();
+      const pollingURL = trustedURL(job?.polling_url, true);
+      while (true) {
+        signal.throwIfAborted();
+        const poll = await fetcher(pollingURL, { headers, signal, redirect: "error" });
+        if (!poll.ok) {
+          if (poll.status === 429 || poll.status >= 500) {
+            await poll.body?.cancel();
+            await sleep(1_000, signal);
+            continue;
+          }
+          return providerError(poll.status);
+        }
+        const result = await poll.json();
+        if (["Request Moderated", "Content Moderated"].includes(result?.status))
+          return json("BFL đã chặn yêu cầu hoặc kết quả bằng bộ lọc nội dung. Hãy chọn ảnh khác hoặc điều chỉnh mô tả.", 422, { code: "PORTRAIT_OUTPUT_FLAGGED" });
+        if (result?.status === "Ready") {
+          const imageURL = trustedURL(result.result?.sample, false);
+          const response = await fetcher(imageURL, { signal, redirect: "error" });
+          if (!response.ok) return providerError(response.status);
+          const reader = response.body?.getReader();
+          if (!reader) return json("BFL trả ảnh rỗng.", 502);
+          const chunks: Uint8Array[] = [];
+          let size = 0;
+          while (true) {
+            const part = await reader.read();
+            if (part.done) break;
+            size += part.value.length;
+            if (size > 20 * 1024 * 1024) { await reader.cancel(); return json("Ảnh AI trả về vượt giới hạn.", 502); }
+            chunks.push(part.value);
+          }
+          const image = Buffer.concat(chunks);
+          const png = image[0] === 137 && image[1] === 80 && image[2] === 78 && image[3] === 71;
+          const jpg = image[0] === 255 && image[1] === 216 && image[2] === 255;
+          if (!png && !jpg) return json("BFL không trả ảnh JPG/PNG hợp lệ.", 502);
+          return new Response(image, { headers: { "Content-Type": png ? "image/png" : "image/jpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+        }
+        if (!["Pending", "Reasoning", "Generating"].includes(result?.status))
+          return json("BFL chưa tạo được ảnh hợp lệ. Hãy thử lại.", 502);
+        await sleep(1_000, signal);
       }
-      const ray = response.headers.get("cf-ray") ?? "";
-      const details: ErrorDetails = { upstreamStatus: response.status, providerCodes: codes,
-        requestId: /^[a-f\d]{16}(?:-[a-z]{3})?$/i.test(ray) ? ray : undefined };
-      const diagnostic = [`HTTP ${response.status}`, codes.length ? `mã ${codes.join(", ")}` : ""].filter(Boolean).join("; ");
-      const providerError = (message: string, status: number, code?: string) => json(`${message} (${diagnostic}).`, status, { ...details, code });
-      // Return only numeric provider codes and the trace ID. Provider messages
-      // can echo uploaded content, prompt text or credentials and stay private.
-      if (codes.includes(5035))
-        return providerError("Model tạo ảnh yêu cầu gói tài khoản phù hợp trên Cloudflare. Hãy kiểm tra quyền sử dụng model", 403);
-      if ([401, 403].includes(response.status))
-        return providerError("Cloudflare từ chối token hoặc quyền Workers AI. Hãy kiểm tra cấu hình", 403);
-      if (codes.includes(3040))
-        return providerError("Model tạo ảnh trên Cloudflare đang quá tải. Hãy thử lại sau", 429, "PROVIDER_BUSY");
-      if (/output has been flagged|content has been flagged/i.test(errorText))
-        return providerError("Cloudflare đã chặn kết quả bằng bộ lọc nội dung. Lượt tạo không bị trừ. Bạn có thể chọn ảnh khác hoặc điều chỉnh mô tả", 422, "PORTRAIT_OUTPUT_FLAGGED");
-      if (quota)
-        return providerError("Tài khoản Cloudflare đã hết hạn mức tạo ảnh. Hãy kiểm tra hạn mức của tài khoản", 429, "PROVIDER_QUOTA");
-      if (response.status === 429 || /rate.?limit/i.test(errorText))
-        return providerError("Cloudflare đang giới hạn số yêu cầu tạo ảnh. Hãy chờ rồi thử lại", 429, "PROVIDER_BUSY");
-      if (response.status === 408 || codes.some(code => [3007, 3008].includes(code)))
-        return providerError("Cloudflare quá thời gian xử lý ảnh. Hãy thử lại sau", 504);
-      if (
-        !response.ok ||
-        data?.success === false
-      )
-        return providerError(response.status >= 500 ? "Dịch vụ Cloudflare đang gặp lỗi khi tạo ảnh. Hãy thử lại sau" : "Cloudflare từ chối yêu cầu tạo ảnh. Cần kiểm tra mã lỗi dịch vụ", 502);
-      if (typeof data?.result?.image !== "string" || !data.result.image)
-        return providerError("Cloudflare trả phản hồi không có ảnh hợp lệ", 502);
-      if (data.result.image.length > 28_000_000)
-        return providerError("Ảnh AI trả về vượt giới hạn", 502);
-      let image: Uint8Array;
-      try { image = Uint8Array.from(atob(data.result.image), char => char.charCodeAt(0)); }
-      catch { return providerError("Cloudflare trả dữ liệu ảnh không hợp lệ", 502); }
-      const png = image[0] === 137 && image[1] === 80,
-        jpg = image[0] === 255 && image[1] === 216;
-      if (!png && !jpg)
-        return providerError("Dịch vụ không trả về ảnh JPG/PNG hợp lệ", 502);
-      return new Response(image, {
-        headers: {
-          "Content-Type": png ? "image/png" : "image/jpeg",
-          "Cache-Control": "no-store",
-          "X-Content-Type-Options": "nosniff",
-        },
-      });
+    } catch (error) {
+      if (clientSignal.aborted) throw error;
+      if (signal.aborted || (error instanceof Error && error.name === "TimeoutError"))
+        return json("Dịch vụ AI quá thời gian chờ. Hãy thử lại sau.", 504);
+      const cause = (error as { cause?: { code?: unknown } })?.cause;
+      const code = typeof cause?.code === "string" && /^[A-Z0-9_]{3,40}$/.test(cause.code) ? cause.code : undefined;
+      return json("Không kết nối được dịch vụ tạo ảnh BFL hoặc phản hồi không hợp lệ.", 502, { networkCode: code });
     }
   }
 }
@@ -303,9 +304,10 @@ export function portraitProxy(defaults: PortraitDefaults = {}, options: Portrait
         else if (path === "/api/portrait/status")
           response = Response.json({
             available: true,
-            configured: !!(defaults.account && defaults.token),
-            account: defaults.account ?? "",
-            model: MODELS.klein4b,
+            configured: !!defaults.apiKey?.trim(),
+            provider: "Black Forest Labs",
+            mode: "fast",
+            model: MODELS.flux31Fast,
           });
         else if (path !== "/api/portrait/generate")
           response = json("Không tìm thấy dịch vụ.", 404);

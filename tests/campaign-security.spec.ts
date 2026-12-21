@@ -1,3 +1,4 @@
+import { bflMock } from "./helpers/bfl";
 import { readFile, readdir } from "node:fs/promises";
 import { test, expect } from "./fixtures";
 import { SqliteStore } from "../server/sqlite-store";
@@ -103,10 +104,12 @@ test("Hoàn tất/nhận thiệp atomic, idempotent; sai địa điểm rollback
 });
 
 test("Credential env không xuất hiện trong bundle trình duyệt", async () => {
+  const { loadEnv } = await import("vite");
+  const apiKey = loadEnv("production", process.cwd(), "").BFL_API_KEY;
   const files = (await readdir("dist/assets")).filter(file => file.endsWith(".js"));
   for (const file of files) {
     const text = await readFile(`dist/assets/${file}`, "utf8");
-    expect(text).not.toContain("Manulife1"); expect(text).not.toContain("ADMIN_PASSWORD");
+    expect(text).not.toContain("Manulife1"); expect(text).not.toContain("ADMIN_PASSWORD"); expect(!apiKey || !text.includes(apiKey)).toBe(true);
   }
 });
 
@@ -141,16 +144,17 @@ test("Cập nhật bố cục thiệp cũ giữ nguyên nguồn, lượt, trạn
   } finally { db.close(); }
 });
 
-test("Relay chuyển đúng 4 ảnh nhỏ tới Klein 4B và từ chối ảnh tham chiếu thứ năm", async () => {
+test("Relay chuyển đúng 4 ảnh nhỏ tới FLUX 3.1 fast và từ chối ảnh tham chiếu thứ năm", async () => {
   const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
   let calls = 0;
-  const handle = createPortraitHandler(async (_url, options) => {
-    calls++; expect(String(_url)).toContain("/flux-2-klein-4b"); const form = options!.body as FormData;
-    for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) expect(form.get(key)).toBeInstanceOf(Blob);
-    expect(form.get("width")).toBe("768"); expect(form.get("height")).toBe("1024");
-    return Response.json({ success: true, result: { image: pixel.toString("base64") } });
-  }, { account: "a".repeat(32), token: "local-test-token-never-sent" });
-  const form = new FormData(); form.set("model", "@cf/black-forest-labs/flux-2-klein-4b"); form.set("prompt", "Corporate portrait");
+  const handle = createPortraitHandler(bflMock(pixel, async (_url, options) => {
+    calls++; expect(String(_url)).toContain("/flux-3.1-image"); const body = JSON.parse(options!.body as string);
+    expect(body.images).toEqual(Array(4).fill(`data:image/png;base64,${pixel.toString("base64")}`));
+    expect(body.mode).toBe("fast");
+    expect(body.width).toBe(768); expect(body.height).toBe(1024);
+    return Response.json({ polling_url: "https://api.bfl.ai/v1/get_result?id=test" });
+  }), { apiKey: "local-test-key-never-sent" });
+  const form = new FormData(); form.set("model", "flux-3.1-image"); form.set("prompt", "Corporate portrait");
   for (const key of ["input_image_0", "input_image_1", "input_image_2", "input_image_3"]) form.set(key, new Blob([pixel], { type: "image/png" }), `${key}.png`);
   const response = await handle(new Request("http://test.local/api/portrait/generate", { method: "POST", body: form }));
   expect(response.status).toBe(200); expect(calls).toBe(1);

@@ -8,6 +8,7 @@ export const CAMPAIGN = {
   height: 1440,
 };
 export const MODELS = {
+  flux31Fast: "flux-3.1-image",
   klein4b: "@cf/black-forest-labs/flux-2-klein-4b",
 } as const;
 export type PortraitModel = (typeof MODELS)[keyof typeof MODELS];

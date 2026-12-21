@@ -78,11 +78,11 @@ Hiện relay giới hạn hai yêu cầu tạo ảnh đồng thời và worker l
 9. Xác nhận volume giữ dữ liệu sau recreate container; thử restore backup.
 10. Đo tải với số lượt tạo đồng thời dự kiến rồi mới chạy sự kiện thật.
 
-Việc gọi Cloudflare thật trong staging cần ngân sách/số lượt thử được thống nhất. Bộ test Playwright hiện mock provider, không chứng minh chất lượng ảnh hoặc sức chịu tải production.
+Việc gọi BFL thật trong staging cần ngân sách/số lượt thử được thống nhất. Bộ test Playwright hiện mock provider, không chứng minh chất lượng ảnh hoặc sức chịu tải production.
 
 ## 6. Secrets, phiên và sao lưu
 
-Dùng biến môi trường hoặc secret store cho `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`. Không đặt tiền tố `VITE_`. Mật khẩu dùng chung hiện tại là cơ chế demo; cần đánh giá tách mật khẩu quản trị khỏi nhân viên trước khi chạy thật.
+Dùng biến môi trường hoặc secret store cho `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `BFL_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`. Không đặt tiền tố `VITE_`. Mật khẩu dùng chung hiện tại là cơ chế demo; cần đánh giá tách mật khẩu quản trị khỏi nhân viên trước khi chạy thật.
 
 Sessions hiện nằm trong RAM: restart app làm mất phiên đăng nhập; nhiều replica không chia sẻ session. Giai đoạn đầu chạy một app instance. Nếu cần giữ phiên qua restart hoặc scale ngang, chuyển session sang kho lưu chung và kiểm thử lại.
 

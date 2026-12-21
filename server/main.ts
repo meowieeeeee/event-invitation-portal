@@ -18,7 +18,7 @@ const log = (level: "info" | "warn" | "error", message: string, context: Record<
 if (env.EVENT_PORTAL_TEST_MODE === "1") { log("error", "EVENT_PORTAL_TEST_MODE=1 bật endpoint reset dữ liệu; không được dùng cho production."); process.exit(1); }
 if (!existsSync(join(dist, "index.html"))) { log("error", "Thiếu dist/index.html. Chạy npm run build trước khi start."); process.exit(1); }
 if (!env.ADMIN_USERNAME || !env.ADMIN_PASSWORD) log("warn", "Chưa có ADMIN_USERNAME/ADMIN_PASSWORD: đăng nhập sẽ trả lỗi 503.");
-if (!env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_API_TOKEN) log("warn", "Chưa có CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_API_TOKEN: không tạo được chân dung.");
+if (!env.BFL_API_KEY?.trim()) log("warn", "Chưa có BFL_API_KEY: không tạo được chân dung.");
 
 const imageDir = env.EVENT_PORTAL_IMAGE_DIR?.trim() ? resolve(root, env.EVENT_PORTAL_IMAGE_DIR.trim()) : undefined;
 const credentials = { account: env.CLOUDFLARE_ACCOUNT_ID?.trim() || undefined, token: env.CLOUDFLARE_API_TOKEN?.trim() || undefined };
@@ -27,7 +27,7 @@ const plugins = [
   cutoutProxy(root, env.CUTOUT_PYTHON, {
     workers: envNumber(env.CUTOUT_WORKERS, 2, 1, 8), threads: envNumber(env.CUTOUT_THREADS, 2, 1, 8), maxQueue: envNumber(env.CUTOUT_MAX_QUEUE, 24, 1, 200), prewarm: true,
   }),
-  portraitProxy(credentials, {
+  portraitProxy({ apiKey: env.BFL_API_KEY?.trim() || undefined }, {
     concurrency: envNumber(env.PORTRAIT_CONCURRENCY, 4, 1, 32), maxQueue: envNumber(env.PORTRAIT_MAX_QUEUE, 40, 0, 500), maxWaitMs: envNumber(env.PORTRAIT_MAX_WAIT_MS, 90_000, 5_000, 240_000),
   }),
   logoProxy(credentials),

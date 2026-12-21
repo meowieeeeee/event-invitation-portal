@@ -60,10 +60,10 @@ export function buildPortraitPrompt(selection: Selection) {
     parseInt(hex.slice(3, 5), 16) * 0.7152 +
     parseInt(hex.slice(5, 7), 16) * 0.0722, 0) / Math.max(1, selection.palette.length) < 115;
   return [
-    "Create a welcoming corporate-event portrait of the SAME person. Image 0 is the identity reference. Identity fidelity is the highest priority: retain face shape, eyes, nose, mouth, age, complexion, hair, glasses and facial hair; preserve the reference expression.",
+    "Create a welcoming corporate-event portrait of the SAME person. Image 1 is the identity reference. Identity fidelity is the highest priority: retain face shape, eyes, nose, mouth, age, complexion, hair, glasses and facial hair; preserve the reference expression.",
     `${posePrompt[selection.pose]}. A confident corporate-event gesture.`,
     "Render human hands with five anatomical digits each: four fingers and one opposable thumb. Use natural finger lengths, joint creases, rounded knuckles and a continuous wrist-to-forearm connection. Curled fingers are naturally occluded inside a fist; preserve their anatomy without forcing all fingertips into view.",
-    GENERATION_POSES.includes(selection.pose as GenerationPose) ? `Input image 1 is ONLY a close-up hand-anatomy reference. Input image 2 is ONLY a photographic pose and hand-anatomy reference for ${poseGuide[selection.pose as GenerationPose]}. They show the SAME hand: reconstruct its finger bases, folds, thumb placement and wrist accurately. Replace any hand gesture in image 0 with this pose. Adapt hand skin tone and age to image 0, clothing to the brief, and rendering to the selected style.` : "",
+    GENERATION_POSES.includes(selection.pose as GenerationPose) ? `Input image 2 is ONLY a close-up hand-anatomy reference. Input image 3 is ONLY a photographic pose and hand-anatomy reference for ${poseGuide[selection.pose as GenerationPose]}. They show the SAME hand: reconstruct its finger bases, folds, thumb placement and wrist accurately. Replace any hand gesture in image 1 with this pose. Adapt hand skin tone and age to image 1, clothing to the brief, and rendering to the selected style.` : "",
     `${selection.style === "3d" ? "A lifelike 3D rendered portrait with subtle stylization, natural facial proportions and reference eye size" : "A photorealistic studio portrait with natural skin texture and facial detail"}. ${concept.prompt} The person wears ${outfitPrompt[selection.outfit]}.`,
     brief ? `Wardrobe and mood brief, subordinate to the reference identity and selected pose: ${JSON.stringify(brief)}.` : "",
     "Vertical head-to-waist portrait, face fully visible, hair uncovered, active hand fully inside the frame. Leave 8% margin around hair and hand. Use an 85mm portrait-lens perspective with restrained foreshortening and realistic hand-to-head proportions. Match the reference wrist angle and elbow position; preserve natural occlusion of curled fingers.",
@@ -86,7 +86,7 @@ export async function generatePortrait(
   const palette = await backgroundPalette(background);
   const random = crypto.getRandomValues(new Uint32Array(2));
   const { outfits } = CONCEPTS[settings.concept!];
-  const model = MODELS.klein4b;
+  const model = MODELS.flux31Fast;
   const pose = settings.pose ?? "stronger";
   const selection: Selection = {
     style: settings.portraitStyle,

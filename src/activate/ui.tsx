@@ -297,7 +297,7 @@ export function Configuration() {
   const { ai, setAI, setBackground, aiReady, aiError, configOpen, closeConfig } = useActivate();
   const administrator = useLocation().pathname.startsWith("/admin");
   const dialog = useRef<HTMLDialogElement>(null);
-  const [account, setAccount] = useState("");
+  const [configured, setConfigured] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<SessionAI>(ai);
@@ -348,9 +348,9 @@ export function Configuration() {
     })
       .then(async (response) => {
         if (!response.ok) throw new Error();
-        const data: { account?: unknown } = await response.json();
-        if (typeof data.account !== "string") throw new Error();
-        if (!controller.signal.aborted) setAccount(data.account);
+        const data: { configured?: unknown } = await response.json();
+        if (typeof data.configured !== "boolean") throw new Error();
+        if (!controller.signal.aborted) setConfigured(data.configured);
       })
       .catch(() => {
         if (!controller.signal.aborted)
@@ -404,13 +404,13 @@ export function Configuration() {
         <summary>Cấu hình dịch vụ chân dung</summary>
       <label className="stacked-field">
         Nguồn chân dung
-        <input value="Cloudflare FLUX.2" disabled readOnly />
+        <input value="Black Forest Labs" disabled readOnly />
       </label>
       <label className="stacked-field">
-        Cloudflare Account ID
+        Trạng thái API
         <input
           className="credential-value"
-          value={account || (loading ? "Đang tải…" : "Chưa cấu hình")}
+          value={loading ? "Đang tải…" : configured ? "Đã cấu hình" : "Chưa cấu hình"}
           disabled
           readOnly
           autoComplete="off"
@@ -418,7 +418,7 @@ export function Configuration() {
         />
       </label>
       <label className="stacked-field">
-        Cloudflare API token
+        BFL API key
         <input
           type="text"
           value="*****"
@@ -429,11 +429,10 @@ export function Configuration() {
         />
       </label>
       <p className="field-help">
-        Tài khoản đã được cố định. API token được ẩn và không thể chỉnh sửa tại
-        đây.
+        Điền BFL_API_KEY trong môi trường máy chủ rồi khởi động lại dịch vụ.
       </p>
       <ErrorMessage>{error}</ErrorMessage>
-      <p className="field-help">Model: FLUX.2 Klein 4B (cố định).</p>
+      <p className="field-help">Model: FLUX 3.1 Image fast (cố định).</p>
       </details>
       <button className="primary-button full" disabled={saving || !aiReady || checkingBackground} onClick={() => void apply()}>
         {saving ? "Đang lưu…" : "Áp dụng cấu hình"}

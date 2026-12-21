@@ -9,8 +9,8 @@ Hướng dẫn dành cho máy mới hoặc máy vừa nhận source dự án. Ch
 | Node.js | Từ **22.13.0** trở lên, có `node:sqlite`; `.nvmrc` ghim **22.23.4** |
 | npm | Đi kèm Node.js |
 | Python | Dùng **Python 3.12**, là bản đã kiểm tra với bộ tách nền của dự án; cần có `venv` và `pip` |
-| Cloudflare | Account ID và API token cho dịch vụ tạo chân dung đang dùng |
-| Internet | Cần khi cài thư viện, tải model lần đầu và khi tạo chân dung qua Cloudflare |
+| Black Forest Labs | BFL_API_KEY cho FLUX 3.1 Image fast |
+| Internet | Cần khi cài thư viện, tải model lần đầu và khi tạo chân dung qua BFL |
 | Google Chrome | Chỉ cần nếu chạy bộ kiểm thử tự động hiện tại |
 
 Kiểm tra Node và npm:
@@ -81,9 +81,11 @@ Windows PowerShell:
 if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
 ```
 
-Mở `.env.local`, điền Account ID và API token thực tế. Giữ hoặc cập nhật tài khoản quản trị như sau:
+Mở `.env.local`, điền BFL_API_KEY từ dashboard.bfl.ai. Giữ hoặc cập nhật tài khoản quản trị như sau:
 
 ```dotenv
+BFL_API_KEY=
+# Optional: chỉ dùng cho tra cứu logo công ty
 CLOUDFLARE_ACCOUNT_ID=
 CLOUDFLARE_API_TOKEN=
 ADMIN_USERNAME=manulife
@@ -108,7 +110,7 @@ Script tự thực hiện:
 3. Tải model **U²-Net-P (`u2netp`)** vào `.cutout-models/`.
 4. Nạp model để kiểm tra cài đặt.
 
-Không cần tự kích hoạt môi trường ảo hoặc chạy `pip install` từng thư viện. Khi chạy ứng dụng, server tự dùng Python trong `.venv-cutout/`. Sau khi cài xong, phần tách nền xử lý local; bước tạo chân dung vẫn gọi Cloudflare.
+Không cần tự kích hoạt môi trường ảo hoặc chạy `pip install` từng thư viện. Khi chạy ứng dụng, server tự dùng Python trong `.venv-cutout/`. Sau khi cài xong, phần tách nền xử lý local; bước tạo chân dung vẫn gọi BFL.
 
 Nếu macOS/Linux có nhiều bản Python và lệnh `python3.12` trỏ đúng bản cần dùng, chỉ định khi cài lần đầu:
 
@@ -143,7 +145,7 @@ Sau khi đăng nhập, kiểm tra bộ tách nền bằng cách mở URL này tr
 http://127.0.0.1:5173/api/portrait/cutout/status
 ```
 
-Nếu sẵn sàng, phản hồi có `"ready": true` và `"model": "u2netp"`. Việc kiểm tra trạng thái này không gọi tạo ảnh Cloudflare.
+Nếu sẵn sàng, phản hồi có `"ready": true` và `"model": "u2netp"`. Việc kiểm tra trạng thái này không gọi tạo ảnh BFL.
 
 Để điện thoại hoặc máy khác cùng mạng truy cập, dừng dev rồi chạy:
 
@@ -178,7 +180,7 @@ Sau đó chạy:
 npm test
 ```
 
-Cần hoàn tất `npm run setup:cutout` trước khi test vì có bài dùng bộ tách nền local thật. `npm test` tự build/typecheck rồi chạy bộ test UI 2027 ở cổng **5175**, dùng SQLite tạm riêng và mô phỏng API tạo ảnh Cloudflare. Các bài `activate*.spec.ts` là luồng cũ, không chạy mặc định.
+Cần hoàn tất `npm run setup:cutout` trước khi test vì có bài dùng bộ tách nền local thật. `npm test` tự build/typecheck rồi chạy bộ test UI 2027 ở cổng **5175**, dùng SQLite tạm riêng và mô phỏng API tạo ảnh BFL. Các bài `activate*.spec.ts` là luồng cũ, không chạy mặc định.
 
 ## 8. Các lệnh thường dùng
 
@@ -206,7 +208,7 @@ Sau `npm run clean`, cần build lại trước khi dùng preview.
 | Cổng 5173 đang được sử dụng | Dừng phiên ứng dụng cũ, hoặc dùng `--port 5174 --strictPort` và mở địa chỉ tương ứng |
 | Chưa cấu hình API hoặc token không hợp lệ | Điền credential đúng trong `.env.local`, sau đó dừng và chạy lại server |
 | Playwright không tìm thấy Chrome | Cài Google Chrome hoặc chạy `npx playwright install chrome` |
-| Giao diện mở được nhưng không tạo chân dung | Xem Response của `/api/portrait/generate` trong DevTools; lỗi dịch vụ hoặc bộ lọc Cloudflare không được khắc phục bằng cách cài lại thư viện |
+| Giao diện mở được nhưng không tạo chân dung | Xem Response của `/api/portrait/generate` trong DevTools; lỗi dịch vụ hoặc bộ lọc BFL không được khắc phục bằng cách cài lại thư viện |
 
 ## 10. Khi chuyển source sang máy khác
 

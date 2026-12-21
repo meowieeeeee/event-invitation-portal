@@ -1,5 +1,5 @@
 # Synology NAS:  cd <thư mục dự án>  &&  docker compose up -d --build
-# Cấu hình bí mật (ADMIN_*, CLOUDFLARE_*) nằm trong .env cạnh file này. Xem docs/DEPLOY-NAS.md.
+# Cấu hình bí mật (ADMIN_*, BFL_API_KEY, CLOUDFLARE_*) nằm trong .env cạnh file này. Xem docs/DEPLOY-NAS.md.
 name: event-invitation-portal
 
 services:

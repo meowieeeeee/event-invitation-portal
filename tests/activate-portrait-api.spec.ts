@@ -1,142 +1,88 @@
 import { readFile } from "node:fs/promises";
-import { test, expect } from "./fixtures";
+import { test, expect } from "@playwright/test";
 import { createPortraitHandler } from "../server/portrait-handler";
 import { MODELS } from "../src/activate/types";
+import { bflMock, bflSubmitted } from "./helpers/bfl";
 
-const credentials = { account: "a".repeat(32), token: "local-test-token-never-sent" };
-async function validRequest() {
+const credentials = { apiKey: "private-bfl-test-key" };
+async function validRequest(model: string = MODELS.flux31Fast) {
   const image = new Blob([await readFile("public/demo/portrait-2.png")], { type: "image/png" });
   const form = new FormData();
-  form.set("model", MODELS.klein4b);
-  form.set("seed", "51028399");
-  form.set("prompt", "Keep the uploaded identity and use the Better hand gesture.");
-  for (const field of ["input_image_0", "input_image_1", "input_image_2"]) form.set(field, image, `${field}.png`);
+  form.set("model", model); form.set("seed", "51028399"); form.set("prompt", "private identity prompt");
+  for (let i = 0; i < 4; i++) form.set(`input_image_${i}`, image, `${i}.png`);
   return new Request("http://local.test/api/portrait/generate", { method: "POST", body: form });
 }
 
-test("Relay chuyển đủ 3 ảnh và seed, dùng credential server và trả đúng bytes ảnh", async () => {
+test("BFL fast: gửi đúng 4 ảnh và API key phía server và trả đúng bytes", async () => {
   const image = await readFile("public/demo/portrait-2.png");
-  let calls = 0;
-  let sentUrl = "";
-  let sentOptions: RequestInit | undefined;
-  const handler = createPortraitHandler(async (url, init) => {
-    calls++;
-    sentUrl = String(url); sentOptions = init;
-    return Response.json({ success: true, result: { image: image.toString("base64") } });
-  }, credentials);
-  const response = await handler(await validRequest());
+  const handle = createPortraitHandler(bflMock(image, async (url, init) => {
+    expect(String(url)).toBe("https://api.bfl.ai/v1/flux-3.1-image");
+    expect(new Headers(init?.headers).get("x-key")).toBe(credentials.apiKey);
+    expect(JSON.parse(init!.body as string)).toEqual({ prompt: "private identity prompt", mode: "fast", width: 768, height: 1024, output_format: "png", images: Array(4).fill(`data:image/png;base64,${image.toString("base64")}`) });
+    return bflSubmitted();
+  }), credentials);
+  const response = await handle(await validRequest());
   expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("image/png");
   expect(Buffer.from(await response.arrayBuffer())).toEqual(image);
-  expect(calls).toBe(1);
-  expect(sentUrl.endsWith(`/ai/run/${MODELS.klein4b}`)).toBe(true);
-  expect(new Headers(sentOptions!.headers).get("Authorization")).toBe(`Bearer ${credentials.token}`);
-  const body = sentOptions!.body as FormData;
-  expect(body.get("width")).toBe("768");
-  expect(body.get("height")).toBe("1024");
-  expect(body.get("seed")).toBe("51028399");
-  for (const field of ["input_image_0", "input_image_1", "input_image_2"]) expect(Buffer.from(await (body.get(field) as Blob).arrayBuffer())).toEqual(image);
 });
 
-for (const [status, code, expectedStatus, message] of [
-  [500, 9999, 502, "Dịch vụ Cloudflare đang gặp lỗi"],
-  [400, 3030, 502, "Cloudflare từ chối yêu cầu"],
-  [200, 3036, 429, "hết hạn mức"],
-  [429, 3040, 429, "quá tải"],
-  [403, 5035, 403, "gói tài khoản phù hợp"],
-  [408, 3007, 504, "quá thời gian"],
-] as const) {
-  test(`Lỗi dịch vụ HTTP ${status}/mã ${code} có thông báo đúng và không lộ dữ liệu đầu vào`, async () => {
-    const handler = createPortraitHandler(async () => Response.json({ success: false, errors: [{ code, message: `private user prompt ${credentials.token} ${credentials.account}` }] }, { status, headers: { "cf-ray": "0123456789abcdef-SIN" } }), credentials, { retryDelaysMs: [] });
-    const response = await handler(await validRequest());
-    const body = await response.json();
-    expect(response.status).toBe(expectedStatus);
-    expect(body.error).toContain(message);
-    expect(body.error).toContain(`HTTP ${status}`);
-    expect(body.error).toContain(`mã ${code}`);
-    expect(body.upstreamStatus).toBe(status);
-    expect(body.providerCodes).toEqual([code]);
-    expect(body.requestId).toBe("0123456789abcdef-SIN");
-    for (const privateValue of ["private user prompt", credentials.token, credentials.account]) expect(JSON.stringify(body)).not.toContain(privateValue);
+for (const [status, expected, code] of [[401, 403, undefined], [403, 403, undefined], [402, 429, "PROVIDER_QUOTA"], [429, 429, "PROVIDER_BUSY"], [422, 502, undefined], [500, 502, undefined], [504, 504, undefined]] as const) {
+  test(`BFL HTTP ${status}: lỗi an toàn, không lộ key hoặc prompt`, async () => {
+    const handle = createPortraitHandler(async () => Response.json({ detail: `${credentials.apiKey} private identity prompt` }, { status }), credentials, { retryDelaysMs: [] });
+    const response = await handle(await validRequest()); const body = await response.json();
+    expect(response.status).toBe(expected); expect(body.upstreamStatus).toBe(status); expect(body.code).toBe(code);
+    expect(JSON.stringify(body)).not.toContain(credentials.apiKey); expect(JSON.stringify(body)).not.toContain("private identity prompt");
   });
 }
 
-test("Phản hồi HTML hoặc JSON không có ảnh được nhận diện là lỗi phía dịch vụ", async () => {
-  for (const upstream of [
-    new Response("<html>gateway error</html>", { status: 502 }),
-    Response.json({ success: true, result: {} }),
-    Response.json(null),
-    Response.json({ success: true, result: { image: "%%%" } }),
-  ]) {
-    const handler = createPortraitHandler(async () => upstream, credentials);
-    const response = await handler(await validRequest());
-    const data = await response.json();
-    expect(response.status).toBe(502);
-    expect(data.upstreamStatus).toBe(upstream.status);
-  }
-});
-
-test("Multipart hỏng bị trả 400 tại local, không nhầm thành lỗi kết nối Cloudflare", async () => {
+test("Thiếu API key, model cũ và multipart hỏng không gọi BFL", async () => {
   let calls = 0;
-  const handler = createPortraitHandler(async () => { calls++; throw new Error("Must not send invalid multipart"); }, credentials);
-  for (const headers of [{ "Content-Type": "multipart/form-data" }, { "Content-Type": "multipart/form-data; boundary=broken" }]) {
-    const response = await handler(new Request("http://local.test/api/portrait/generate", { method: "POST", headers, body: "corrupted pasted binary" }));
-    expect(response.status).toBe(400);
-    expect((await response.json()).error).not.toContain("Mất kết nối");
-  }
+  const fetcher: typeof fetch = async () => { calls++; throw new Error("Must not call"); };
+  expect((await createPortraitHandler(fetcher)(await validRequest())).status).toBe(401);
+  const handle = createPortraitHandler(fetcher, credentials);
+  expect((await handle(await validRequest(MODELS.klein4b))).status).toBe(400);
+  expect((await handle(new Request("http://local.test", { method: "POST", headers: { "Content-Type": "multipart/form-data; boundary=broken" }, body: "broken" }))).status).toBe(400);
   expect(calls).toBe(0);
 });
 
-test("Đầu ra bị Cloudflare gắn cờ được trả 422 với lý do rõ ràng, không gộp thành 502", async () => {
-  const handler = createPortraitHandler(async () => Response.json({ success: false, errors: [{ code: 3030, message: `AiError: Your output has been flagged. Please choose another prompt / input image combination. private ${credentials.token}` }] }, { status: 400 }), credentials);
-  const response = await handler(await validRequest());
-  const body = await response.json();
-  expect(response.status).toBe(422);
-  expect(body.code).toBe("PORTRAIT_OUTPUT_FLAGGED");
-  expect(body.error).toContain("bộ lọc nội dung");
-  expect(body.upstreamStatus).toBe(400);
-  expect(body.providerCodes).toEqual([3030]);
-  expect(JSON.stringify(body)).not.toContain(credentials.token);
+test("BFL moderation và tác vụ lỗi được nhận diện", async () => {
+  for (const status of ["Content Moderated", "Request Moderated", "Error", "Task not found"]) {
+    let calls = 0;
+    const handle = createPortraitHandler(async () => ++calls === 1 ? bflSubmitted() : Response.json({ status }), credentials);
+    const response = await handle(await validRequest());
+    expect(response.status).toBe(status.includes("Moderated") ? 422 : 502);
+    if (status.includes("Moderated")) expect((await response.json()).code).toBe("PORTRAIT_OUTPUT_FLAGGED");
+  }
 });
 
-test("Lỗi gắn cờ giữ ảnh gốc, pose và đủ 5 lượt tạo; không phát sinh ảnh thành công", async ({ page }) => {
+test("Poll tác vụ đang chạy, giữ một lần submit và tải ảnh không gửi key", async () => {
+  const image = await readFile("public/demo/portrait-2.png"); let submits = 0, polls = 0;
+  const handle = createPortraitHandler(async (url, init) => {
+    if (String(url).includes("flux-3.1-image")) { submits++; return bflSubmitted(); }
+    if (String(url).includes("get_result")) return Response.json(++polls === 1 ? { status: "Generating" } : { status: "Ready", result: { sample: "https://delivery.bfl.ai/test.png" } });
+    expect(new Headers(init?.headers).has("x-key")).toBe(false);
+    return new Response(image);
+  }, credentials);
+  expect((await handle(await validRequest())).status).toBe(200); expect(submits).toBe(1); expect(polls).toBe(2);
+});
+
+test("Không gửi API key tới polling URL lạ hoặc tải URL nội bộ", async () => {
+  for (const unsafe of ["https://evil.test/x", "http://api.bfl.ai/x", "https://api.bfl.ai@localhost/x"]) {
+    let calls = 0;
+    const handle = createPortraitHandler(async () => { calls++; return Response.json({ polling_url: unsafe }); }, credentials);
+    expect((await handle(await validRequest())).status).toBe(502); expect(calls).toBe(1);
+  }
   let calls = 0;
-  await page.route("**/api/portrait/generate", route => {
-    calls++;
-    return route.fulfill({ status: 422, json: { code: "PORTRAIT_OUTPUT_FLAGGED", error: "Cloudflare đã chặn kết quả bằng bộ lọc nội dung. Lượt tạo không bị trừ." } });
-  });
-  await page.goto("/join");
-  await page.evaluate(async () => {
-    const { importEmployees } = await import("/src/activate/employees/storage.ts");
-    await importEmployees([{ row: 2, code: "ERR01", name: "Khách kiểm tra lỗi" }], "errors.xlsx");
-  });
-  await page.getByLabel("Mã nhân viên", { exact: true }).fill("ERR01");
-  await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
-  await page.getByLabel("Ảnh chân dung nhân viên", { exact: true }).setInputFiles("public/demo/portrait-2.png");
-  await page.getByLabel("Pose", { exact: true }).first().selectOption("better");
-  await page.getByRole("button", { name: "Tạo ảnh · Còn 5 lượt", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("bộ lọc nội dung");
-  await expect(page.getByRole("button", { name: "Tạo ảnh · Còn 5 lượt", exact: true })).toBeEnabled();
-  await expect(page.locator(".employee-quota strong")).toHaveText("0/5");
-  await expect(page.getByAltText("Ảnh chân dung nhân viên", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Pose", { exact: true }).first()).toHaveValue("better");
-  const state = await page.evaluate(async () => {
-    const { findEmployee, getEmployeeSnapshot, getEmployeeInvitations } = await import("/src/activate/employees/storage.ts");
-    const employee = (await findEmployee("ERR01"))!;
-    const snapshot = await getEmployeeSnapshot(employee.id);
-    return { generated: employee.generated, pending: employee.pending, attempts: snapshot.attempts.map(attempt => attempt.status), images: (await getEmployeeInvitations(employee.id)).length };
-  });
-  expect(state).toEqual({ generated: 0, pending: 0, attempts: ["failed"], images: 0 });
-  expect(calls).toBe(1);
+  const handle = createPortraitHandler(async () => ++calls === 1 ? bflSubmitted() : Response.json({ status: "Ready", result: { sample: "http://127.0.0.1/secret" } }), credentials);
+  expect((await handle(await validRequest())).status).toBe(502); expect(calls).toBe(2);
 });
 
-test("Lỗi kết nối và timeout được phân biệt, chỉ mã mạng an toàn xuất hiện trong Response", async () => {
-  const network = createPortraitHandler(async () => { throw new TypeError("private connection details", { cause: { code: "ECONNRESET" } }); }, credentials);
-  const response = await network(await validRequest());
-  expect(response.status).toBe(502);
-  const body = await response.json();
-  expect(body.networkCode).toBe("ECONNRESET");
-  expect(body.error).toContain("ECONNRESET");
-  expect(body.error).not.toContain("private connection details");
-  const timeout = createPortraitHandler(async () => { throw new DOMException("timeout", "TimeoutError"); }, credentials);
+test("Giới hạn thời gian polling và phân biệt lỗi mạng", async () => {
+  let calls = 0;
+  const timeout = createPortraitHandler(async () => ++calls === 1 ? bflSubmitted() : Response.json({ status: "Pending" }), credentials, { upstreamBudgetMs: 20 });
   expect((await timeout(await validRequest())).status).toBe(504);
+  const network = createPortraitHandler(async () => { throw new TypeError("private", { cause: { code: "ECONNRESET" } }); }, credentials);
+  const response = await network(await validRequest());
+  expect(response.status).toBe(502); expect((await response.json()).networkCode).toBe("ECONNRESET");
 });
