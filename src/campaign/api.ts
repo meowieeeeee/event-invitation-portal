@@ -47,7 +47,7 @@ export const portal = {
     const images = await rawDataCall<EmployeeInvitation[]>("employees/images", { employeeId });
     return Promise.all(images.map(image => image.campaign && (image.campaign.version < CAMPAIGN_COMPOSITION_VERSION || needsMatteRepair(image)) ? invitation(image.id).then(updated => updated ?? image) : image));
   },
-  reserve: (employeeId: string, requestId: string, registration: { name: string; agencyName: string; agencyCode: string; location: EventLocation }) => rawDataCall<{ attempt: GenerationAttempt; reused: boolean; employee: Employee }>("attempts/reserve", { employeeId, requestId, registration }),
+  reserve: (employeeId: string, requestId: string, registration: { name: string; agencyName: string; agencyCode: string; location?: EventLocation }) => rawDataCall<{ attempt: GenerationAttempt; reused: boolean; employee: Employee }>("attempts/reserve", { employeeId, requestId, registration }),
   renew: (id: string) => rawDataCall("attempts/renew", { id }),
   fail: (id: string, error: string) => rawDataCall("attempts/fail", { id, error }),
   complete: (id: string, invitation: EmployeeInvitation) => rawDataCall("attempts/complete", { id, invitation }),

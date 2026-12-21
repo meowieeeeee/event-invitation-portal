@@ -44,7 +44,16 @@ export type GenerationAttempt = {
   finishedAt?: number;
   error?: string;
 };
-export type ImportRow = { row: number; code: string; name: string; location?: EventLocation; error?: string };
+export type ImportRow = {
+  row: number;
+  code: string;
+  name: string;
+  /** Optional profile columns; once stored they are locked on the recipient form. */
+  agencyName?: string;
+  agencyCode?: string;
+  location?: EventLocation;
+  error?: string;
+};
 export type EmployeeImport = {
   id: string;
   eventId: string;

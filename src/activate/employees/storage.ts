@@ -24,6 +24,13 @@ export function validateEmployeeRow(code: string, name: string) {
   if (!name || name.length > 160) return "Họ tên cần có từ 1 đến 160 ký tự";
   return "";
 }
+const CONTROL = /[\r\n\x00-\x1f]/;
+/** Optional agency columns: same limits as the recipient registration. */
+export function validateAgency(agencyName: string, agencyCode: string) {
+  if (agencyName.length > 120 || CONTROL.test(agencyName)) return "Tên đại lý tối đa 120 ký tự";
+  if (agencyCode.length > 64 || CONTROL.test(agencyCode)) return "Mã đại lý tối đa 64 ký tự";
+  return "";
+}
 export async function importEmployees(rows: ImportRow[], filename: string): Promise<EmployeeImport> {
   const result = await dataCall<EmployeeImport>("employees/import", { rows, filename }); employeesChanged(); return result;
 }

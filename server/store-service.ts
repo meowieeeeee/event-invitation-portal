@@ -22,11 +22,15 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
     return person?.eventId === CAMPAIGN.id ? person : fail("Hãy nhập lại mã nhân viên.", 404);
   };
   const registration = (person: Employee, value: any): Employee => {
-    // The recipient chooses the venue; an admin-assigned location only serves as the default.
-    const chosen = value?.location === undefined ? normalizeLocation(person.location) : normalizeLocation(value.location);
-    if (!chosen) return fail(value?.location === undefined ? "Hãy chọn địa điểm tham dự." : "Địa điểm không hợp lệ. Hãy chọn Đà Lạt hoặc Hạ Long.");
+    // Imported profile data is authoritative and locked: the form may only fill a field the import left empty.
+    // The name always comes from the employee list.
+    const stored = (field: string | undefined) => field?.trim() ?? "";
+    const chosen = normalizeLocation(person.location) ?? normalizeLocation(value?.location);
+    if (!chosen) return fail(value?.location === undefined ? "Hồ sơ chưa có địa điểm tham dự. Vui lòng liên hệ ban tổ chức." : "Địa điểm không hợp lệ. Hãy chọn Đà Lạt hoặc Hạ Long.");
     if (person.pending > 0) return fail("Ảnh của bạn đang được xử lý. Hãy chờ hoàn tất trước khi tạo tiếp.", 409);
-    const name = String(value?.name ?? "").trim(), agencyName = String(value?.agencyName ?? "").trim(), agencyCode = String(value?.agencyCode ?? "").trim();
+    const name = person.name.trim();
+    const agencyName = stored(person.agencyName) || String(value?.agencyName ?? "").trim();
+    const agencyCode = stored(person.agencyCode) || String(value?.agencyCode ?? "").trim();
     if (!name || name.length > 160 || !agencyName || agencyName.length > 120 || !agencyCode || agencyCode.length > 64 || /[\r\n\x00-\x1f]/.test(name+agencyName+agencyCode)) return fail("Hãy điền đủ tên, tên đại lý và mã đại lý hợp lệ.");
     return { ...person, registeredName: name, agencyName, agencyCode, location: chosen };
   };
@@ -48,15 +52,23 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         for (const row of args.rows as ImportRow[]) {
           const code = codeOf(String(row.code ?? "")), name = String(row.name ?? "").trim();
           const location = normalizeLocation(row.location);
-          if (row.error || validate(code, name) || ((args.requireLocation || row.location !== undefined) && !location)) { summary.invalid++; continue; }
+          const agencyName = String(row.agencyName ?? "").trim(), agencyCode = String(row.agencyCode ?? "").trim();
+          const badAgency = agencyName.length > 120 || agencyCode.length > 64 || /[\r\n\x00-\x1f]/.test(agencyName + agencyCode);
+          if (row.error || validate(code, name) || badAgency || ((args.requireLocation || row.location !== undefined) && !location)) { summary.invalid++; continue; }
           const existing = db.all<Employee>("employees", "AND event_id=? AND code=?", [CAMPAIGN.id, code])[0];
           if (existing) {
-            if (!existing.location && location) { put("employees", { ...existing, location, updatedAt: Date.now() }); summary.updatedLocations++; }
+            // Only fill profile fields that are still empty; never overwrite what is stored.
+            const filled: Partial<Employee> = {
+              ...(!existing.location && location ? { location } : {}),
+              ...(!existing.agencyName && agencyName ? { agencyName } : {}),
+              ...(!existing.agencyCode && agencyCode ? { agencyCode } : {}),
+            };
+            if (Object.keys(filled).length) { put("employees", { ...existing, ...filled, updatedAt: Date.now() }); summary.updatedLocations++; }
             else summary.skipped++;
             continue;
           }
           const now = Date.now();
-          put("employees", { id: randomUUID(), eventId: CAMPAIGN.id, code, name, location, generated: 0, pending: 0, rsvp: "pending", createdAt: now, updatedAt: now });
+          put("employees", { id: randomUUID(), eventId: CAMPAIGN.id, code, name, location, ...(agencyName ? { agencyName } : {}), ...(agencyCode ? { agencyCode } : {}), generated: 0, pending: 0, rsvp: "pending", createdAt: now, updatedAt: now });
           summary.inserted++;
         }
         put("imports", summary); return summary;

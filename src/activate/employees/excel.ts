@@ -1,6 +1,7 @@
 import type { Cell } from "exceljs";
 import { download } from "../images";
-import { normalizeCode, validateEmployeeRow } from "./storage";
+import { normalizeCode, validateAgency, validateEmployeeRow } from "./storage";
+import { normalizeLocation } from "../../campaign/locations";
 import { formatTime } from "./hooks";
 import type { ImportRow, DashboardSnapshot } from "./types";
 
@@ -23,15 +24,18 @@ export async function readEmployeesExcel(file: File): Promise<ImportRow[]> {
   catch { throw new Error("Không đọc được file Excel. Hãy lưu lại dưới dạng .xlsx rồi thử lại."); }
   const sheet = workbook.worksheets[0];
   if (!sheet || sheet.rowCount > 10_001) throw new Error("File cần có một bảng, tối đa 10.000 nhân viên.");
-  let header = 0, codeColumn = 0, nameColumn = 0;
+  let header = 0, codeColumn = 0, nameColumn = 0, agencyNameColumn = 0, agencyCodeColumn = 0, locationColumn = 0;
   for (let r = 1; r <= Math.min(10, sheet.rowCount); r++) {
-    let code = 0, name = 0;
+    let code = 0, name = 0, agencyName = 0, agencyCode = 0, location = 0;
     sheet.getRow(r).eachCell((cell, column) => {
       const label = plain(cell.text);
       if (["manhanvien", "manv", "msnv", "masonhanvien", "employeecode", "code"].includes(label)) code = column;
       if (["hoten", "hovaten", "ten", "tennhanvien", "hotennhanvien", "fullname", "name"].includes(label)) name = column;
+      if (["tendaily", "daily", "agencyname", "agency"].includes(label)) agencyName = column;
+      if (["madaily", "masodaily", "msdl", "agencycode"].includes(label)) agencyCode = column;
+      if (["diadiem", "noithamdu", "location"].includes(label)) location = column;
     });
-    if (code && name) { header = r; codeColumn = code; nameColumn = name; break; }
+    if (code && name) { header = r; codeColumn = code; nameColumn = name; agencyNameColumn = agencyName; agencyCodeColumn = agencyCode; locationColumn = location; break; }
   }
   if (!header) throw new Error("Thiếu cột ma_nhan_vien và ho_ten. Hãy dùng file mẫu hoặc đặt lại tên cột.");
   const rows: ImportRow[] = [], seen = new Set<string>();
@@ -39,10 +43,14 @@ export async function readEmployeesExcel(file: File): Promise<ImportRow[]> {
     const row = sheet.getRow(r);
     if (!row.hasValues) continue;
     const code = normalizeCode(text(row.getCell(codeColumn))), name = text(row.getCell(nameColumn));
-    let error = validateEmployeeRow(code, name);
+    const agencyName = agencyNameColumn ? text(row.getCell(agencyNameColumn)) : "";
+    const agencyCode = agencyCodeColumn ? text(row.getCell(agencyCodeColumn)) : "";
+    const locationText = locationColumn ? text(row.getCell(locationColumn)) : "", location = normalizeLocation(locationText);
+    let error = validateEmployeeRow(code, name) || validateAgency(agencyName, agencyCode);
+    if (!error && locationText && !location) error = "Địa điểm cần là Đà Lạt hoặc Hạ Long";
     if (!error && seen.has(code)) error = "Mã trùng trong file";
     if (!error) seen.add(code);
-    rows.push({ row: r, code, name, ...(error ? { error } : {}) });
+    rows.push({ row: r, code, name, ...(agencyName ? { agencyName } : {}), ...(agencyCode ? { agencyCode } : {}), ...(location ? { location } : {}), ...(error ? { error } : {}) });
   }
   if (!rows.length) throw new Error("File chưa có nhân viên. Hãy thêm dữ liệu bên dưới dòng tiêu đề.");
   return rows;
@@ -62,7 +70,11 @@ async function exportWorkbook(headers: string[], rows: (string | number)[][], fi
   download(new Blob([new Uint8Array(bytes).buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename);
 }
 export function downloadEmployeeTemplate() {
-  return exportWorkbook(["ma_nhan_vien", "ho_ten"], [["ML001", "Nguyễn Minh Anh"], ["ML002", "Trần Hoàng Nam"], ["ML003", "Lê Thị Mai"], ["ML004", "Phạm Quang Huy"], ["ML005", "Võ Ngọc Linh"]], "mau-nhan-vien.xlsx");
+  return exportWorkbook(["ma_nhan_vien", "ho_ten", "ten_dai_ly", "ma_dai_ly", "dia_diem"], [
+    ["ML001", "Nguyễn Minh Anh", "HCMC", "000123", "Đà Lạt"], ["ML002", "Trần Hoàng Nam", "Hà Nội", "000456", "Hạ Long"],
+    ["ML003", "Lê Thị Mai", "Đà Nẵng", "000789", "Đà Lạt"], ["ML004", "Phạm Quang Huy", "Cần Thơ", "001012", "Hạ Long"],
+    ["ML005", "Võ Ngọc Linh", "Hải Phòng", "001345", "Đà Lạt"],
+  ], "mau-nhan-vien.xlsx");
 }
 export function exportEmployeeReport(snapshot: DashboardSnapshot) {
   const failed = new Map<string, number>();

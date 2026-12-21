@@ -71,7 +71,7 @@ test("Import không bắt buộc địa điểm; nhân viên dùng password chun
     expect(start.status).toBe(200); const result = (await start.json()).value;
     expect(result.employee.code).toBe("00001"); expect(result.employee.agencyCode).toBe("AG000123");
     expect((await call("/api/data/attempts/reserve", { employeeId: first.id, requestId: "b", registration: { name: "Tên khác", agencyName: "HCMC", agencyCode: "AG000123" } }, employee)).status).toBe(409);
-    expect(storeService(db, "employees/get", { id: first.id }).registeredName).toBe("Tên trên form");
+    expect(storeService(db, "employees/get", { id: first.id }).registeredName).toBe("Nhân viên A"); // name is locked to the employee list
     await call("/api/data/attempts/fail", { id: result.attempt.id, error: "test" }, employee);
     expect(storeService(db, "employees/get", { id: first.id }).pending).toBe(0);
   } finally { db.close(); }

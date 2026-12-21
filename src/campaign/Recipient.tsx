@@ -50,7 +50,7 @@ export default function Recipient() {
   const creating = useRef(false), active = useRef(true), uploading = useRef(0), signing = useRef(false);
   useEffect(() => { active.current = true; document.title = "Nhận thư mời · Manulife 2027"; return () => { active.current = false; }; }, []);
   function fillEmployee(person: Employee) {
-    setEmployee(person); setName(person.registeredName ?? person.name); setAgencyName(person.agencyName ?? ""); setAgencyCode(person.agencyCode ?? ""); setLocation(person.location);
+    setEmployee(person); setName(person.name); setAgencyName(person.agencyName ?? ""); setAgencyCode(person.agencyCode ?? ""); setLocation(person.location);
   }
   useEffect(() => {
     let mounted = true;
@@ -145,6 +145,7 @@ export default function Recipient() {
       </div><button className="campaign-submit" disabled={signingIn}>{signingIn ? "Đang đăng nhập…" : "Đăng nhập"}</button>
     </form>
   </CampaignFrame>;
+  const locked = { agencyName: !!employee.agencyName?.trim(), agencyCode: !!employee.agencyCode?.trim(), location: !!employee.location };
   const limit = employee.limit ?? GENERATION_LIMIT, remaining = Math.max(0, limit - employee.generated - employee.pending);
   if (showResult && card?.preview) return <main className="campaign-screen campaign-result-screen"><section className="campaign-result">
     <h1 className="visually-hidden">Thư mời của {card.name}</h1>
@@ -167,11 +168,14 @@ export default function Recipient() {
     <h1 className="visually-hidden">Nhận thư mời Manulife 2027</h1>
     <form className="campaign-form" onSubmit={event => { event.preventDefault(); void receive(); }}>
       <div className="campaign-form-panel">
-        <label className="campaign-field"><span>Tên của bạn</span><input value={name} onChange={event => setName(event.target.value)} placeholder="Ví dụ: Nguyễn Thị Hồng Anh" autoComplete="name" maxLength={160} required disabled={busy} /></label>
-        <label className="campaign-field"><span>Tên đại lý</span><input value={agencyName} onChange={event => setAgencyName(event.target.value)} placeholder="Ví dụ: Hà Nội" autoComplete="organization" maxLength={120} required disabled={busy} /></label>
-        <label className="campaign-field"><span>Mã số đại lý</span><input value={agencyCode} onChange={event => setAgencyCode(event.target.value)} placeholder="Ví dụ: 56789" maxLength={64} required disabled={busy} /></label>
+        {/* Profile fields come from the imported list and are locked; only a field missing from the list stays editable. */}
+        <label className="campaign-field"><span>Tên của bạn</span><input value={name} readOnly aria-readonly="true" title="Thông tin từ danh sách đăng ký" /></label>
+        <label className="campaign-field"><span>Tên đại lý</span><input value={agencyName} onChange={event => setAgencyName(event.target.value)} placeholder="Ví dụ: Hà Nội" autoComplete="organization" maxLength={120} required disabled={busy} readOnly={locked.agencyName} aria-readonly={locked.agencyName} /></label>
+        <label className="campaign-field"><span>Mã số đại lý</span><input value={agencyCode} onChange={event => setAgencyCode(event.target.value)} placeholder="Ví dụ: 56789" maxLength={64} required disabled={busy} readOnly={locked.agencyCode} aria-readonly={locked.agencyCode} /></label>
+        {locked.location && location
+          ? <label className="campaign-field"><span>Địa điểm</span><input value={LOCATIONS[location].label} readOnly aria-readonly="true" title="Địa điểm bạn được mời tham dự" /></label>
+          : <LocationPicker value={location} onChange={setLocation} disabled={busy} />}
         <PosePicker value={pose} onChange={setPose} disabled={busy} />
-        <LocationPicker value={location} onChange={setLocation} disabled={busy} />
         <div className="campaign-field"><span id="campaign-photo-label">Ảnh của bạn</span><label className={`campaign-upload ${original ? "has-photo" : ""}`}>
           <input type="file" aria-labelledby="campaign-photo-label" accept="image/png,image/jpeg" disabled={busy || checkingImage} onChange={event => {
             const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
@@ -179,7 +183,7 @@ export default function Recipient() {
             void validateImage(file).then(blob => { if (id === uploading.current) { setOriginal(blob); setFileName(file.name); } })
               .catch(error => { if (id === uploading.current) setError(message(error)); }).finally(() => { if (id === uploading.current) setCheckingImage(false); });
           }} />
-          <span>{checkingImage ? "Đang kiểm tra…" : original ? "Đổi ảnh" : "Tải ảnh lên"}</span>
+          <span>{checkingImage ? "Đang kiểm tra…" : original ? "Chọn ảnh" : "Tải ảnh lên"}</span>
         </label></div>
         {fileName && <p className="campaign-file-name" title={fileName}>{fileName}</p>}
 

@@ -52,7 +52,7 @@ test("Đăng nhập dashboard, import hai cột, danh sách không có địa đ
   await page.getByRole("button", { name: "Tải file mẫu (5 người)" }).click();
   const template = new ExcelJS.Workbook();
   await template.xlsx.load(await readFile((await (await templateDownload).path())!));
-  expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten"]);
+  expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten", "ten_dai_ly", "ma_dai_ly", "dia_diem"]);
   await importSample(page); await capture(page, "dashboard-desktop");
   await expect(page.getByLabel("Lọc địa điểm", { exact: true })).toHaveCount(0);
   await expect(page.locator(".campaign-employee-table").getByRole("columnheader", { name: "Địa điểm", exact: true })).toHaveCount(0);
@@ -89,7 +89,7 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     await expect(guest.getByLabel("Tên của bạn", { exact: true })).toBeVisible();
     await guest.setViewportSize({ width: 450, height: 800 });
     await capture(guest, "recipient-form-450");
-    await guest.getByLabel("Tên của bạn", { exact: true }).fill("Phan Thị Mỹ Tâm");
+    await expect(guest.getByLabel("Tên của bạn", { exact: true })).toHaveAttribute("readonly", "");
     await guest.getByLabel("Tên đại lý", { exact: true }).fill("HCMC");
     await guest.getByLabel("Mã số đại lý", { exact: true }).fill("00123456");
     await expect(guest.getByLabel("Dáng người", { exact: true })).toHaveCount(0);
@@ -129,7 +129,7 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     });
     expect(saved.person.code).toBe(code); expect(saved.person.generated).toBe(1); expect(saved.person.pending).toBe(0);
     expect(saved.person.receivedAt).toBeGreaterThan(0); expect(saved.person.agencyCode).toBe("00123456");
-    expect(saved.name).toBe("Phan Thị Mỹ Tâm"); expect(saved.agency).toBe("HCMC"); expect(saved.campaign?.location).toBe(location);
+    expect(saved.name).toBe(code === "ML001" ? "Nguyễn Minh Anh" : "Trần Hoàng Nam"); // locked to the imported name expect(saved.agency).toBe("HCMC"); expect(saved.campaign?.location).toBe(location);
     expect(saved.bodyStyle).toBe("balanced"); expect(saved.publishedStyle).toBe("balanced");
     expect(String(forms[0].get("prompt"))).toContain("balanced, refined natural silhouette");
     expect(saved.identity).toBe(createHash("sha256").update(Buffer.from(await (forms[0].get("input_image_0") as Blob).arrayBuffer())).digest("hex"));
