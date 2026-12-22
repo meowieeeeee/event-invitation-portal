@@ -27,7 +27,7 @@ export function validateEmployeeRow(code: string, name: string) {
 const CONTROL = /[\r\n\x00-\x1f]/;
 /** Optional agency columns: same limits as the recipient registration. */
 export function validateAgency(agencyName: string, agencyCode: string) {
-  if (agencyName.length > 120 || CONTROL.test(agencyName)) return "Tên đại lý tối đa 120 ký tự";
+  if (agencyName.length > 120 || CONTROL.test(agencyName)) return "Khu vực tối đa 120 ký tự";
   if (agencyCode.length > 64 || CONTROL.test(agencyCode)) return "Mã đại lý tối đa 64 ký tự";
   return "";
 }

@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test, expect } from "./fixtures";
 import { SqliteStore } from "../server/sqlite-store";
 import { createDataHandler } from "../server/data-handler";
-import { PortalAuth } from "../server/portal-auth";
+import { PortalAuth, NOT_QUALIFIED_MESSAGE } from "../server/portal-auth";
 import { storeService } from "../server/store-service";
 import { CAMPAIGN } from "../src/activate/types";
 import { createPortraitHandler } from "../server/portrait-handler";
@@ -18,11 +18,25 @@ function create() {
     method: body === undefined ? "GET" : "POST", headers: { ...(cookie ? { Cookie: cookie } : {}), Origin: origin, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }));
   const login = async (role = "admin", username = "manulife") => {
-    const response = await call(`/api/auth/${role}`, { username, password: "Manulife1" }); expect(response.ok).toBe(true);
+    const response = await call(`/api/auth/${role}`, { username, password: role === "employee" ? username : "Manulife1" }); expect(response.ok).toBe(true);
     return response.headers.get("set-cookie")!.split(";")[0];
   };
   return { db, auth, call, login };
 }
+
+test("Mã đại lý không có trong danh sách: báo chưa đạt vé dù mật khẩu đúng hay sai", async () => {
+  const { db, call } = create();
+  try {
+    for (const password of ["Manulife1", "wrong"]) {
+      const missing = await call("/api/auth/employee", { username: "KHONGCO01", password });
+      expect(missing.status).toBe(403);
+      const body = await missing.json();
+      expect(body.error).toBe(NOT_QUALIFIED_MESSAGE);
+      expect(body.code).toBe("NOT_QUALIFIED");
+      expect(missing.headers.get("set-cookie")).toBeNull();
+    }
+  } finally { db.close(); }
+});
 
 test("Tài khoản được kiểm tra phía server; cookie HttpOnly, thu hồi logout và chặn import/dashboard/ảnh khi chưa đăng nhập", async () => {
   const { db, call, login } = create();

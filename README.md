@@ -40,7 +40,7 @@ EVENT_PORTAL_DB_PATH=data/event-portal.sqlite
 # CUTOUT_PYTHON=/absolute/path/to/python
 ```
 
-Tài khoản trên là cấu hình demo. Đặt mật khẩu riêng khi triển khai thật. Nhân viên dùng mã đã import và cùng mật khẩu `ADMIN_PASSWORD`. Thay env cần khởi động lại server.
+Tài khoản trên là cấu hình demo. Đặt mật khẩu riêng khi triển khai thật. Nhân viên đăng nhập bằng `ma_nhan_vien` đã import, mật khẩu cũng chính là `ma_nhan_vien` (mã này đồng thời là mã số đại lý). Thay env cần khởi động lại server.
 
 ## Các màn hình
 

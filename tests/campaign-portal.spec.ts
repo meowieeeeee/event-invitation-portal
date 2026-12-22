@@ -33,7 +33,7 @@ async function importSample(page: Page) {
 async function employee(page: Page, code: string) {
   await page.goto("/");
   await page.getByLabel("Mã nhân viên", { exact: true }).fill(code);
-  await page.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(code);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.getByLabel("Tên của bạn", { exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "Đà Lạt", exact: true }).check();
@@ -52,7 +52,7 @@ test("Đăng nhập dashboard, import hai cột, danh sách không có địa đ
   await page.getByRole("button", { name: "Tải file mẫu (5 người)" }).click();
   const template = new ExcelJS.Workbook();
   await template.xlsx.load(await readFile((await (await templateDownload).path())!));
-  expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten", "ten_dai_ly", "ma_dai_ly", "dia_diem"]);
+  expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten", "khu_vuc", "dia_diem"]);
   await importSample(page); await capture(page, "dashboard-desktop");
   await expect(page.getByLabel("Lọc địa điểm", { exact: true })).toHaveCount(0);
   await expect(page.locator(".campaign-employee-table").getByRole("columnheader", { name: "Địa điểm", exact: true })).toHaveCount(0);
@@ -84,7 +84,7 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     await expect(guest.getByLabel("Mã nhân viên", { exact: true })).toBeVisible();
     await capture(guest, "recipient-login");
     await guest.getByLabel("Mã nhân viên", { exact: true }).fill(code);
-    await guest.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
+    await guest.getByLabel("Mật khẩu", { exact: true }).fill(code);
     await guest.getByRole("button", { name: "Đăng nhập", exact: true }).click();
     await expect(guest.getByLabel("Tên của bạn", { exact: true })).toBeVisible();
     await guest.setViewportSize({ width: 450, height: 800 });

@@ -6,7 +6,7 @@ Bản source Event Invitation Portal hiện tại dành cho luồng quản trị
 
 | Khu vực | Nội dung |
 | --- | --- |
-| Nhân viên | Đăng nhập bằng mã đã import và mật khẩu chung từ env; nhập tên, tên đại lý, mã đại lý và upload ảnh |
+| Nhân viên | Đăng nhập bằng `ma_nhan_vien`, mật khẩu trùng mã; mã này là mã số đại lý; upload ảnh |
 | Quản trị | `/dashboard`: đăng nhập từ env, import Excel, tìm/lọc nhân viên, xem ảnh, số lượt và trạng thái nhận, xuất báo cáo |
 | Địa điểm | Đà Lạt/Hạ Long lấy từ hồ sơ import, dùng bộ background/lịch trình tương ứng |
 | Nhận thư mời | Tạo avatar, tách nền, ghép thiệp PNG 1080×1920, lưu ảnh và thời điểm nhận vào SQLite |

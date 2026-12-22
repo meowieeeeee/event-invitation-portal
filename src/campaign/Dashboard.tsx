@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { CampaignNotice } from "./CampaignNotice";
 import { Download, FileSpreadsheet, LogOut, Minus, Plus, Search, Upload, X } from "lucide-react";
 import { portal } from "./api";
 import { CAMPAIGN_ASSETS, LOCATIONS } from "./locations";
@@ -36,7 +37,7 @@ export default function Dashboard() {
     }}>
       <label>Tài khoản<input name="username" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required maxLength={160} disabled={signing} /></label>
       <label>Mật khẩu<input name="password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required maxLength={128} disabled={signing} /></label>
-      {error && <p className="campaign-error" role="alert">{error}</p>}
+      {error && <CampaignNotice notice={{ tone: "error", text: error }} />}
       <button className="dashboard-primary" disabled={signing}>{signing ? "Đang đăng nhập…" : "Đăng nhập"}</button>
     </form><Link className="dashboard-back" to="/">Về trang nhận thư mời</Link>
   </section></main>;

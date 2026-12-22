@@ -1,13 +1,9 @@
 @import "./led.css";
 
 :root {
-  font-family:
-    "Be Vietnam Pro",
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
-  font-synthesis: none;
+  font-family: var(--font-sans);
+  /* Manulife JH Sans chỉ có weight 400: cho phép trình duyệt tạo bold. */
+  font-synthesis: weight;
   color-scheme: light;
   color: #192b35;
   background: #f4f6f8;

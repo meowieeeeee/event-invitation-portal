@@ -1,3 +1,4 @@
+import { CANVAS_FONT_STACK, loadCanvasFont } from "../shared/fonts/fonts";
 import type { Branding, CardTheme } from "./types";
 import { loadImage, cover, canvasBlob } from "./images";
 export const DESIGN_VERSION = 11;
@@ -424,12 +425,8 @@ function cleanMagenta(
 // Logo chữ tự vẽ từ tên công ty: ô monogram gradient + tên. Đây không phải logo chính thức của công ty.
 export async function wordmarkLogo(name: string): Promise<Blob> {
   const text = name.trim().replace(/\s+/g, " ").slice(0, 80);
-  const font = '"Be Vietnam Pro", Arial, sans-serif';
-  try {
-    await document.fonts.load('800 60px "Be Vietnam Pro"', text);
-  } catch {
-    // dùng Arial nếu không tải được font
-  }
+  const font = CANVAS_FONT_STACK.sans;
+  await loadCanvasFont("sans", text);
   const words = text.split(" ");
   const initials =
     words.length === 1

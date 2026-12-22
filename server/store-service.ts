@@ -30,8 +30,9 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
     if (person.pending > 0) return fail("Ảnh của bạn đang được xử lý. Hãy chờ hoàn tất trước khi tạo tiếp.", 409);
     const name = person.name.trim();
     const agencyName = stored(person.agencyName) || String(value?.agencyName ?? "").trim();
-    const agencyCode = stored(person.agencyCode) || String(value?.agencyCode ?? "").trim();
-    if (!name || name.length > 160 || !agencyName || agencyName.length > 120 || !agencyCode || agencyCode.length > 64 || /[\r\n\x00-\x1f]/.test(name+agencyName+agencyCode)) return fail("Hãy điền đủ tên, tên đại lý và mã đại lý hợp lệ.");
+    // ma_dai_ly is merged into ma_nhan_vien: the agency code is always the employee code.
+    const agencyCode = person.code;
+    if (!name || name.length > 160 || agencyName.length > 120 || !agencyCode || agencyCode.length > 64 || /[\r\n\x00-\x1f]/.test(name+agencyName+agencyCode)) return fail("Hãy điền đủ tên và mã đại lý hợp lệ.");
     return { ...person, registeredName: name, agencyName, agencyCode, location: chosen };
   };
   const recover = (now = Date.now()) => {
@@ -52,7 +53,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         for (const row of args.rows as ImportRow[]) {
           const code = codeOf(String(row.code ?? "")), name = String(row.name ?? "").trim();
           const location = normalizeLocation(row.location);
-          const agencyName = String(row.agencyName ?? "").trim(), agencyCode = String(row.agencyCode ?? "").trim();
+          const agencyName = String(row.agencyName ?? "").trim(), agencyCode = code; // ma_dai_ly merged into ma_nhan_vien
           const badAgency = agencyName.length > 120 || agencyCode.length > 64 || /[\r\n\x00-\x1f]/.test(agencyName + agencyCode);
           if (row.error || validate(code, name) || badAgency || ((args.requireLocation || row.location !== undefined) && !location)) { summary.invalid++; continue; }
           const existing = db.all<Employee>("employees", "AND event_id=? AND code=?", [CAMPAIGN.id, code])[0];
@@ -61,7 +62,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
             const filled: Partial<Employee> = {
               ...(!existing.location && location ? { location } : {}),
               ...(!existing.agencyName && agencyName ? { agencyName } : {}),
-              ...(!existing.agencyCode && agencyCode ? { agencyCode } : {}),
+              ...(existing.agencyCode !== agencyCode ? { agencyCode } : {}),
             };
             if (Object.keys(filled).length) { put("employees", { ...existing, ...filled, updatedAt: Date.now() }); summary.updatedLocations++; }
             else summary.skipped++;
@@ -125,7 +126,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         // The quota was checked at reserve time; an admin lowering the limit meanwhile must not discard an image already generated.
         const person = employee(attempt.employeeId);
         const now = Date.now();
-        if (image.campaign && (image.campaign.location !== person.location || image.name !== person.registeredName || image.agency !== person.agencyName || image.campaign.agencyCode !== person.agencyCode)) return fail("Thông tin thiệp không khớp hồ sơ đăng ký. Vui lòng kiểm tra lại.");
+        if (image.campaign && (image.campaign.location !== person.location || image.name !== person.registeredName || (image.agency ?? "") !== (person.agencyName ?? "") || image.campaign.agencyCode !== person.agencyCode)) return fail("Thông tin thiệp không khớp hồ sơ đăng ký. Vui lòng kiểm tra lại.");
         if (image.campaign && person.selectedId) {
           const old = get("invitations", person.selectedId);
           if (old) put("invitations", { ...old, issued: undefined });

@@ -7,6 +7,9 @@ export type PortalCredentials = { username?: string; password?: string };
 type Session = { role: "admin" | "employee"; employeeId?: string; expires: number };
 const ttl = 8 * 60 * 60 * 1000;
 const cookies = { admin: "event_admin_session", employee: "event_employee_session" };
+export const NOT_QUALIFIED_CODE = "NOT_QUALIFIED"; // mirrored in src/campaign/CampaignNotice.tsx
+export const NOT_QUALIFIED_MESSAGE = "Mã Số Đại Lý chưa nằm trong danh sách tạm đạt vé chương trình, Anh Chị Đại lý hãy nỗ lực hơn nữa đến ngày 31/12/2026 để nhận thư mời nhé!";
+const codeOf = (value: string) => value.normalize("NFKC").trim().toLocaleUpperCase("vi");
 const equal = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
 export class PortalAuth {
@@ -55,16 +58,20 @@ export class PortalAuth {
       return Response.json({ ok: true }, { headers });
     }
     if (!["/api/auth/admin", "/api/auth/employee"].includes(path)) throw new StoreError("Không tìm thấy thao tác đăng nhập.", 404);
-    if (!this.credentials.username || !this.credentials.password) throw new StoreError("Máy chủ chưa cấu hình tài khoản trong env.", 503);
     const role = path.endsWith("/admin") ? "admin" : "employee";
+    if (role === "admin" && (!this.credentials.username || !this.credentials.password)) throw new StoreError("Máy chủ chưa cấu hình tài khoản trong env.", 503);
     const login = typeof input.username === "string" ? input.username.trim().slice(0, 160) : "";
     const password = typeof input.password === "string" ? input.password : "";
     for (const [key, failure] of this.failures) if (failure.until < Date.now()) this.failures.delete(key);
     const key = `${role}:${login}`, failure = this.failures.get(key);
     if (failure && failure.count >= 8) throw new StoreError("Bạn đã thử đăng nhập nhiều lần. Hãy chờ một phút rồi thử lại.", 429);
-    const employee = role === "employee" ? db.all("employees", "AND event_id=? AND code=?", [CAMPAIGN.id, login.normalize("NFKC").toLocaleUpperCase("vi")])[0] : undefined;
-    if (!equal(password, this.credentials.password) || (role === "admin" ? !equal(login, this.credentials.username) : !employee)) {
+    const employee = role === "employee" ? db.all("employees", "AND event_id=? AND code=?", [CAMPAIGN.id, codeOf(login)])[0] : undefined;
+    // Employees sign in with their own ma_nhan_vien as password (same normalisation as the code); admin uses env.
+    const passwordOk = role === "admin" ? equal(password, this.credentials.password ?? "") : !!employee && equal(codeOf(password.slice(0, 160)), employee.code);
+    if (!passwordOk || (role === "admin" ? !equal(login, this.credentials.username ?? "") : !employee)) {
       if (this.failures.size < 2000 || failure) this.failures.set(key, { count: (failure?.count ?? 0) + 1, until: failure?.until ?? Date.now() + 60_000 });
+      // Agency code not on the list: tell the agent directly, whatever password was typed.
+      if (role === "employee" && !employee) throw new StoreError(NOT_QUALIFIED_MESSAGE, 403, NOT_QUALIFIED_CODE);
       throw new StoreError(role === "admin" ? "Tài khoản hoặc mật khẩu chưa đúng." : "Mã nhân viên hoặc mật khẩu chưa đúng.", 401);
     }
     this.failures.delete(key);

@@ -112,7 +112,7 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
     } catch (error) {
       const known = error instanceof StoreError;
       if (!known) console.error("SQLite request failed:", error instanceof Error ? error.message : "Unknown error");
-      return Response.json({ error: known ? error.message : "Không thể lưu hoặc đọc dữ liệu trên máy chủ. Hãy thử lại." }, { status: known ? error.status : 500, headers });
+      return Response.json({ error: known ? error.message : "Không thể lưu hoặc đọc dữ liệu trên máy chủ. Hãy thử lại.", ...(known && error.code ? { code: error.code } : {}) }, { status: known ? error.status : 500, headers });
     }
   };
 }

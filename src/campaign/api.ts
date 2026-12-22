@@ -5,6 +5,7 @@ import { rawDataCall } from "../activate/data-client";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
 import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
 import { QueueStatusSchema, type QueueStatus } from "./queue-status";
+import { z } from "zod";
 
 const repairs = new Map<string, Promise<EmployeeInvitation>>();
 const needsMatteRepair = (record: EmployeeInvitation) => !!record.portraitSource && (record.portraitMatteVersion ?? 0) < PORTRAIT_MATTE_VERSION;
@@ -23,13 +24,21 @@ async function invitation(id: string) {
 }
 
 export type PortalSession = { admin: boolean; employee?: Employee };
+/** Error from the portal API, keeping the machine-readable `code` the server may attach. */
+export class PortalError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); this.name = "PortalError"; }
+}
+const ErrorBodySchema = z.object({ error: z.string().optional(), code: z.string().max(64).optional() }).catch({});
 export async function authRequest(path: string, body?: unknown): Promise<PortalSession> {
   const response = await fetch(`/api/auth/${path}`, {
     method: body === undefined ? "GET" : "POST", cache: "no-store",
     ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Chưa kết nối được máy chủ. Hãy thử lại.");
+  if (!response.ok) {
+    const failure = ErrorBodySchema.parse(result);
+    throw new PortalError(failure.error || "Chưa kết nối được máy chủ. Hãy thử lại.", failure.code);
+  }
   return result;
 }
 /** Admin-only live queue counters. Validates the payload at the boundary. */

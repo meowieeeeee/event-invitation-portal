@@ -1,3 +1,4 @@
+import { CANVAS_FONT_STACK, loadCanvasFont } from "../shared/fonts/fonts";
 import { publishReady } from "./publication";
 export { publishReady } from "./publication";
 import { drawPortraitInScene } from "./portrait-scene";
@@ -40,18 +41,10 @@ function fittedText(
   ctx.textAlign = "left";
   ctx.fillText(text, x, y, width);
 }
-// Be Vietnam Pro: thiết kế riêng cho tiếng Việt, dấu rõ và đậm nét ở cỡ lớn.
-const FONT = '"Be Vietnam Pro", Arial, sans-serif';
+// Manulife JH Sans (chỉ weight 400); các weight đậm do canvas tự tạo.
+const FONT = CANVAS_FONT_STACK.sans;
 async function loadFonts(text: string) {
-  try {
-    await Promise.all(
-      ["800", "700", "600"].map((spec) =>
-        document.fonts.load(`${spec} 40px "Be Vietnam Pro"`, text),
-      ),
-    );
-  } catch {
-    // Không tải được font thì canvas tự dùng Arial.
-  }
+  await loadCanvasFont("sans", text);
 }
 // Chia tên thành tối đa 2 dòng vừa bề rộng; trả về các dòng, cỡ chữ và khoảng cách dòng.
 function measureName(

@@ -1,0 +1,29 @@
+/* Font thương hiệu Manulife — file nằm ở public/fonts (WOFF2, TTF dự phòng). */
+@font-face {
+  font-family: "Manulife JH Sans";
+  src: url("/fonts/manulife-jh-sans-regular.woff2") format("woff2"),
+    url("/fonts/manulife-jh-sans-regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Manulife JH Serif";
+  src: url("/fonts/manulife-jh-serif-italic.woff2") format("woff2"),
+    url("/fonts/manulife-jh-serif-italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --font-sans: "Manulife JH Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-serif: "Manulife JH Serif", Georgia, "Times New Roman", serif;
+}
+
+/* Chữ serif chỉ có bản nghiêng. */
+.font-serif {
+  font-family: var(--font-serif);
+  font-style: italic;
+}

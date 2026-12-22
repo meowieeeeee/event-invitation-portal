@@ -1,3 +1,4 @@
+import { CANVAS_FONT_STACK, loadCanvasFont } from "../shared/fonts/fonts";
 import { canvasBlob, loadImage } from "../activate/image-utils";
 import { LOCATIONS, type EventLocation } from "./locations";
 import { analyzeFace } from "./face";
@@ -36,8 +37,8 @@ export async function composeInvitation(input: { location: EventLocation; name: 
   // fonts.ready alone does not load a face first used by an offscreen canvas.
   // Otherwise the first PNG can use a fallback font and differ after a reload.
   await Promise.all([
-    document.fonts.load('500 60px "Be Vietnam Pro"', input.name),
-    document.fonts.load('400 30px "Be Vietnam Pro"', `${input.agencyName} | ${input.agencyCode}`),
+    loadCanvasFont("sans", input.name),
+    loadCanvasFont("sans", `${input.agencyName} | ${input.agencyCode}`),
   ]);
   await document.fonts.ready;
   const location = LOCATIONS[input.location];
@@ -48,11 +49,12 @@ export async function composeInvitation(input: { location: EventLocation; name: 
   ctx.textAlign = "center"; ctx.fillStyle = "#ffffff"; ctx.textBaseline = "middle";
   const name = input.name.trim();
   let size = 60;
-  do { ctx.font = `500 ${size}px "Be Vietnam Pro", sans-serif`; if (ctx.measureText(name).width <= 950) break; size--; } while (size > 28);
+  do { ctx.font = `500 ${size}px ${CANVAS_FONT_STACK.sans}`; if (ctx.measureText(name).width <= 950) break; size--; } while (size > 28);
   ctx.fillText(name, 540, 336, 950);
   let agencySize = 30;
-  const agency = `${input.agencyName.trim()} | ${input.agencyCode.trim()}`;
-  do { ctx.font = `400 ${agencySize}px "Be Vietnam Pro", sans-serif`; if (ctx.measureText(agency).width <= 950) break; agencySize--; } while (agencySize > 18);
+  // Agency name is optional now; without it the card shows the agency code alone.
+  const agency = [input.agencyName.trim(), input.agencyCode.trim()].filter(Boolean).join(" | ");
+  do { ctx.font = `400 ${agencySize}px ${CANVAS_FONT_STACK.sans}`; if (ctx.measureText(agency).width <= 950) break; agencySize--; } while (agencySize > 18);
   ctx.fillText(agency, 540, 405, 950);
 
   // Alpha bounds are only a fallback; hand reach must not determine face size.
