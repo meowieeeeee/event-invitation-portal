@@ -1,6 +1,6 @@
 import type { FaceBounds } from "./face";
 
-export const CAMPAIGN_COMPOSITION_VERSION = 3;
+export const CAMPAIGN_COMPOSITION_VERSION = 4;
 export const CAMPAIGN_LAYOUT_VERSION = 1003;
 export const PORTRAIT_AREA = { left: 200, top: 580, width: 680, height: 650 };
 // Native 1080x1920 coordinates, calibrated against the supplied client poster.

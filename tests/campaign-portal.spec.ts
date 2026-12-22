@@ -137,7 +137,7 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     expect(["stronger", "faster", "better"]).toContain(saved.pose); expect(saved.dimensions).toEqual([1080, 1920]);
     expect((forms[0].get("input_image_2") as File).name).toBe(`${saved.pose}.png`);
     expect(String(forms[0].get("prompt"))).toContain(`Required pose: ${saved.pose.toUpperCase()}`);
-    const bgFile = location === "dalat" ? "public/da-lat/DALAT.png" : "public/ha-long/HALONG.png";
+    const bgFile = location === "dalat" ? "public/da-lat/DALAT-v2.png" : "public/ha-long/HALONG-v2.png";
     expect(saved.background).toBe(createHash("sha256").update(await readFile(bgFile)).digest("hex"));
     await guest.setViewportSize({ width: 450, height: 800 }); await capture(guest, `invitation-${location}`);
     const download = guest.waitForEvent("download"); await guest.getByRole("button", { name: "Tải thư mời", exact: true }).click();
@@ -231,7 +231,7 @@ test("Tên dài, nội dung tên/đại lý trên canvas không thêm Anh/Chị;
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) { texts.push(text); original.call(this, text, x, y, maxWidth); };
     try { await composeInvitation({ location: "dalat", name: "Nguyễn Thị Hoàng Anh Ánh Dương", agencyName: "HCMC", agencyCode: "000123", portrait }); }
     finally { CanvasRenderingContext2D.prototype.fillText = original; }
-    const originalArt = await createImageBitmap(await (await fetch("/da-lat/TEXT%20KV.png")).blob()), cleanArt = await createImageBitmap(await campaignGraphic("/da-lat/TEXT%20KV.png"));
+    const originalArt = await createImageBitmap(await (await fetch("/da-lat/TEXT%20KV-v2.png")).blob()), cleanArt = await createImageBitmap(await campaignGraphic("/da-lat/TEXT%20KV-v2.png"));
     const c = document.createElement("canvas"); c.width = originalArt.width; c.height = originalArt.height; const g = c.getContext("2d", { willReadFrequently: true })!;
     g.drawImage(originalArt, 0, 0); const raw = g.getImageData(0, 0, c.width, c.height).data;
     g.clearRect(0, 0, c.width, c.height); g.drawImage(cleanArt, 0, 0); const clean = g.getImageData(0, 0, c.width, c.height).data;
