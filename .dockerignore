@@ -3,6 +3,7 @@ node_modules
 .cutout-models
 data
 docker-data
+docker-images
 dist
 dist-server
 test-results

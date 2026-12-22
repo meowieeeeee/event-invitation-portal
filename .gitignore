@@ -19,3 +19,4 @@ data/
 __pycache__/
 dist-server/
 docker-data/
+docker-images/

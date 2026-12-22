@@ -6,6 +6,8 @@ import { storeService } from "./store-service.ts";
 import { PortalAuth, type PortalCredentials } from "./portal-auth.ts";
 import { requestOrigin } from "./request-url.ts";
 import { readQueue } from "./queue-registry.ts";
+import { SECOND_PASSWORD_OPERATIONS, SecondPasswordSchema } from "../src/campaign/second-password.ts";
+import { DeleteEmployeeSchema, type DeletedEmployee } from "../src/campaign/delete-employee.ts";
 import type { QueueStatus } from "../src/campaign/queue-status.ts";
 
 /** Live queue counters + reserved attempts in SQLite; read-only, admin only. */
@@ -107,6 +109,21 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
       } else input = JSON.parse(new TextDecoder().decode(bytes));
       const args = await decode(input, form, db, new Map());
       if (!(testMode && operation.startsWith("test/"))) auth?.authorize(request, operation, db, args);
+      if (SECOND_PASSWORD_OPERATIONS.has(operation)) {
+        const password = SecondPasswordSchema.safeParse(args?.password);
+        if (!password.success) throw new StoreError("Hãy nhập mật khẩu cấp 2.");
+        if (!auth) throw new StoreError("Tài khoản không có quyền thực hiện thao tác này.", 403);
+        auth.confirmSecondPassword(password.data);
+        delete args.password; // Never reaches the data layer.
+      }
+      if (operation === "employees/delete") {
+        const parsed = DeleteEmployeeSchema.safeParse(args);
+        if (!parsed.success) throw new StoreError("Hãy chọn nhân viên cần xóa.");
+        const deleted: DeletedEmployee = storeService(db, operation, parsed.data);
+        auth?.revokeEmployee(deleted.id);
+        console.log(JSON.stringify({ time: new Date().toISOString(), level: "info", message: "Đã xóa nhân viên", employeeId: deleted.id, code: deleted.code, images: deleted.images }));
+        return Response.json({ value: deleted }, { headers });
+      }
       const value = storeService(db, operation, args, testMode);
       return Response.json({ value: value ?? null }, { headers });
     } catch (error) {

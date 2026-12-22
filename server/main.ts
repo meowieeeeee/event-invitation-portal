@@ -18,12 +18,14 @@ const log = (level: "info" | "warn" | "error", message: string, context: Record<
 if (env.EVENT_PORTAL_TEST_MODE === "1") { log("error", "EVENT_PORTAL_TEST_MODE=1 bật endpoint reset dữ liệu; không được dùng cho production."); process.exit(1); }
 if (!existsSync(join(dist, "index.html"))) { log("error", "Thiếu dist/index.html. Chạy npm run build trước khi start."); process.exit(1); }
 if (!env.ADMIN_USERNAME || !env.ADMIN_PASSWORD) log("warn", "Chưa có ADMIN_USERNAME/ADMIN_PASSWORD: đăng nhập sẽ trả lỗi 503.");
+if (!env.ADMIN_DELETE_PASSWORD) log("warn", "Chưa có ADMIN_DELETE_PASSWORD: không import và không xóa được nhân viên.");
+else if (env.ADMIN_DELETE_PASSWORD === env.ADMIN_PASSWORD) log("warn", "ADMIN_DELETE_PASSWORD đang trùng ADMIN_PASSWORD: mật khẩu cấp 2 không còn tác dụng bảo vệ.");
 if (!env.BFL_API_KEY?.trim()) log("warn", "Chưa có BFL_API_KEY: không tạo được chân dung.");
 
 const imageDir = env.EVENT_PORTAL_IMAGE_DIR?.trim() ? resolve(root, env.EVENT_PORTAL_IMAGE_DIR.trim()) : undefined;
 const credentials = { account: env.CLOUDFLARE_ACCOUNT_ID?.trim() || undefined, token: env.CLOUDFLARE_API_TOKEN?.trim() || undefined };
 const plugins = [
-  dataProxy(resolve(root, env.EVENT_PORTAL_DB_PATH || "data/event-portal.sqlite"), false, { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD }, imageDir),
+  dataProxy(resolve(root, env.EVENT_PORTAL_DB_PATH || "data/event-portal.sqlite"), false, { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD, secondPassword: env.ADMIN_DELETE_PASSWORD }, imageDir),
   cutoutProxy(root, env.CUTOUT_PYTHON, {
     workers: envNumber(env.CUTOUT_WORKERS, 2, 1, 8), threads: envNumber(env.CUTOUT_THREADS, 2, 1, 8), maxQueue: envNumber(env.CUTOUT_MAX_QUEUE, 24, 1, 200), prewarm: true,
   }),

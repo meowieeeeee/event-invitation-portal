@@ -193,7 +193,7 @@ export default function Recipient() {
             void validateImage(file).then(blob => { if (id === uploading.current) { setOriginal(blob); setFileName(file.name); } })
               .catch(error => { if (id === uploading.current) setError(toNotice(error)); }).finally(() => { if (id === uploading.current) setCheckingImage(false); });
           }} />
-          <span>{checkingImage ? "Đang kiểm tra…" : original ? "Chọn ảnh" : "Tải ảnh lên"}</span>
+          <span>{checkingImage ? "Đang kiểm tra…" : "Tải ảnh lên"}</span>
         </label>
         {/* Guidance for the face detector + identity reference: one frontal, well-lit face. */}
         <ul id="campaign-photo-hint" className="campaign-photo-hint" aria-label="Gợi ý chọn ảnh">

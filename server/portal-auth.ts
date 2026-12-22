@@ -3,12 +3,14 @@ import { SqliteStore, StoreError } from "./sqlite-store.ts";
 import { CAMPAIGN } from "../src/activate/types.ts";
 import { withLimit } from "./generation-limit.ts";
 
-export type PortalCredentials = { username?: string; password?: string };
+/** `secondPassword` is the second-level password asked for before employees are imported or deleted. */
+export type PortalCredentials = { username?: string; password?: string; secondPassword?: string };
 type Session = { role: "admin" | "employee"; employeeId?: string; expires: number };
 const ttl = 8 * 60 * 60 * 1000;
 const cookies = { admin: "event_admin_session", employee: "event_employee_session" };
 export const NOT_QUALIFIED_CODE = "NOT_QUALIFIED"; // mirrored in src/campaign/CampaignNotice.tsx
 export const NOT_QUALIFIED_MESSAGE = "Mã Số Đại Lý chưa nằm trong danh sách tạm đạt vé chương trình, Anh Chị Đại lý hãy nỗ lực hơn nữa đến ngày 31/12/2026 để nhận thư mời nhé!";
+const SECOND_ATTEMPTS = 5, SECOND_LOCK_MS = 5 * 60_000;
 const codeOf = (value: string) => value.normalize("NFKC").trim().toLocaleUpperCase("vi");
 const equal = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
@@ -82,6 +84,22 @@ export class PortalAuth {
     this.sessions.set(token, { role, employeeId: employee?.id, expires: Date.now() + ttl });
     headers.set("Set-Cookie", this.cookie(request, role, token, ttl / 1000));
     return Response.json({ admin: role === "admin", employee: withLimit(db, employee) }, { headers });
+  }
+  /** Second-level check, on top of the admin session. The counter is shared by all sessions: signing in again does not reset it. */
+  confirmSecondPassword(password: string) {
+    const expected = this.credentials.secondPassword;
+    if (!expected) throw new StoreError("Máy chủ chưa có mật khẩu cấp 2. Hãy đặt ADMIN_DELETE_PASSWORD trong .env rồi khởi động lại.", 503);
+    const key = "second-password", saved = this.failures.get(key), failure = saved && saved.until > Date.now() ? saved : undefined;
+    if (failure && failure.count >= SECOND_ATTEMPTS) throw new StoreError("Đã nhập sai mật khẩu cấp 2 nhiều lần. Hãy chờ 5 phút rồi thử lại.", 429);
+    if (!equal(password, expected)) {
+      this.failures.set(key, { count: (failure?.count ?? 0) + 1, until: Date.now() + SECOND_LOCK_MS });
+      throw new StoreError("Mật khẩu cấp 2 chưa đúng.", 403);
+    }
+    this.failures.delete(key);
+  }
+  /** Signs a deleted employee out everywhere. */
+  revokeEmployee(employeeId: string) {
+    for (const [token, session] of this.sessions) if (session.employeeId === employeeId) this.sessions.delete(token);
   }
   authorize(request: Request, operation: string, db: SqliteStore, args?: any) {
     if (operation === "status" || operation === "configuration/get") return;

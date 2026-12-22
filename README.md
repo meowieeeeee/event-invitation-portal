@@ -4,6 +4,7 @@
 
 - [Cài đặt chi tiết](docs/HUONG-DAN-CAI-DAT.md)
 - [Đề xuất triển khai production](docs/DE-XUAT-DEPLOY.md)
+- [Deploy lên laptop Linux (Dell Latitude 5430)](docs/DEPLOY-LAPTOP.md)
 - [Tính năng và thay đổi của bản bàn giao](docs/CAP-NHAT-TINH-NANG.md)
 - [Excel mẫu: 5 nhân viên, 2 cột](docs/templates/mau-nhan-vien.xlsx)
 
@@ -32,6 +33,7 @@ Các biến nằm trong `.env.local`, chỉ đọc phía server, không thêm ti
 ```dotenv
 ADMIN_USERNAME=manulife
 ADMIN_PASSWORD=Manulife1
+ADMIN_DELETE_PASSWORD=
 BFL_API_KEY=
 # Optional: chỉ dùng cho tra cứu logo công ty
 CLOUDFLARE_ACCOUNT_ID=

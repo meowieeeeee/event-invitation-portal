@@ -17,6 +17,8 @@ export class StoreError extends Error {
 }
 
 export class SqliteStore {
+  /** Image files to unlink once the current transaction commits. */
+  private discarded: string[] = [];
   readonly db: DatabaseSync;
   readonly instanceId: string;
   readonly imageDir?: string;
@@ -50,8 +52,16 @@ export class SqliteStore {
   }
   transaction<T>(work: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
-    try { const value = work(); this.db.exec("COMMIT"); return value; }
-    catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    this.discarded = [];
+    let value: T;
+    try { value = work(); this.db.exec("COMMIT"); }
+    catch (error) { this.discarded = []; this.db.exec("ROLLBACK"); throw error; }
+    // Files go last: a rollback must never leave a record pointing at a missing image.
+    for (const file of this.discarded.splice(0)) {
+      try { rmSync(file, { force: true }); }
+      catch (error) { console.error("Không xóa được file ảnh:", error instanceof Error ? error.message : "Unknown error"); }
+    }
+    return value;
   }
   get<T = any>(store: StoreName, id: string): T | undefined {
     const row = this.db.prepare("SELECT document,version FROM records WHERE store=? AND id=?").get(store, id);
@@ -94,6 +104,16 @@ export class SqliteStore {
     // Buffer preserves an actual zero-byte BLOB and keeps missing-image checks intact.
     this.db.prepare("INSERT INTO assets(id,type,size,bytes) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING").run(id, type, bytes.length, Buffer.from(bytes));
     return { $asset: id, type, size: bytes.length };
+  }
+  /** Drops the assets that no remaining record mentions; identical images are shared between records. Call inside `transaction`. */
+  removeUnusedAssets(ids: Iterable<string>) {
+    const used = this.db.prepare("SELECT 1 FROM records WHERE instr(document, ?) LIMIT 1"), select = this.db.prepare("SELECT path FROM assets WHERE id=?"), remove = this.db.prepare("DELETE FROM assets WHERE id=?");
+    for (const id of new Set(ids)) {
+      if (used.get(id)) continue;
+      const path = select.get(id)?.path;
+      remove.run(id);
+      if (path && this.imageDir) this.discarded.push(join(this.imageDir, String(path)));
+    }
   }
   /** Metadata only: does not read the image. */
   assetInfo(id: string): { type: string; size: number } | undefined {

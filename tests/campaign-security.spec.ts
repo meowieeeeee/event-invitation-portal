@@ -13,7 +13,7 @@ import { registerQueue } from "../server/queue-registry";
 import { QueueStatusSchema } from "../src/campaign/queue-status";
 
 function create() {
-  const db = new SqliteStore(":memory:"), auth = new PortalAuth({ username: "manulife", password: "Manulife1" }), handle = createDataHandler(db, false, auth);
+  const db = new SqliteStore(":memory:"), auth = new PortalAuth({ username: "manulife", password: "Manulife1", secondPassword: "level-2" }), handle = createDataHandler(db, false, auth);
   const call = (path: string, body?: unknown, cookie?: string, origin = "http://test.local") => handle(new Request(`http://test.local${path}`, {
     method: body === undefined ? "GET" : "POST", headers: { ...(cookie ? { Cookie: cookie } : {}), Origin: origin, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }));
@@ -61,7 +61,7 @@ test("Import không bắt buộc địa điểm; nhân viên dùng password chun
   const { db, call, login } = create();
   try {
     const admin = await login();
-    const response = await call("/api/data/employees/import", { filename: "locations.xlsx", rows: [
+    const response = await call("/api/data/employees/import", { filename: "locations.xlsx", password: "level-2", rows: [
       { row: 2, code: "00001", name: "Nhân viên A", location: "Đà Lạt" },
       { row: 3, code: "00002", name: "Nhân viên B", location: "Hạ Long" },
       { row: 4, code: "00003", name: "Sai địa điểm", location: "Hà Nội" },
@@ -74,7 +74,7 @@ test("Import không bắt buộc địa điểm; nhân viên dùng password chun
     expect(people.find((person: any) => person.code === "00004").location).toBeUndefined();
     const old = { ...first, id: "legacy-person", code: "OLD001", name: "Tên cũ giữ nguyên", generated: 2, location: undefined };
     db.put("employees", old);
-    const supplementation = await call("/api/data/employees/import", { rows: [{ code: "OLD001", name: "Tên trong file mới", location: "Hạ Long" }] }, admin);
+    const supplementation = await call("/api/data/employees/import", { password: "level-2", rows: [{ code: "OLD001", name: "Tên trong file mới", location: "Hạ Long" }] }, admin);
     expect((await supplementation.json()).value.updatedLocations).toBe(1);
     const upgraded = db.get("employees", old.id); expect(upgraded.location).toBe("halong"); expect(upgraded.name).toBe(old.name); expect(upgraded.generated).toBe(2);
     const employee = await login("employee", "00001");
@@ -87,7 +87,7 @@ test("Import không bắt buộc địa điểm; nhân viên dùng password chun
     expect((await call("/api/data/employees/import", { rows: [] }, employee)).status).toBe(403);
     const start = await call("/api/data/attempts/reserve", { employeeId: first.id, requestId: "a", registration: { name: "Tên trên form", agencyName: "HCMC", agencyCode: "AG000123" } }, employee);
     expect(start.status).toBe(200); const result = (await start.json()).value;
-    expect(result.employee.code).toBe("00001"); expect(result.employee.agencyCode).toBe("AG000123");
+    expect(result.employee.code).toBe("00001"); expect(result.employee.agencyCode).toBe("00001"); // the code typed on the form is ignored
     expect((await call("/api/data/attempts/reserve", { employeeId: first.id, requestId: "b", registration: { name: "Tên khác", agencyName: "HCMC", agencyCode: "AG000123" } }, employee)).status).toBe(409);
     expect(storeService(db, "employees/get", { id: first.id }).registeredName).toBe("Nhân viên A"); // name is locked to the employee list
     await call("/api/data/attempts/fail", { id: result.attempt.id, error: "test" }, employee);
@@ -103,8 +103,9 @@ test("Hoàn tất/nhận thiệp atomic, idempotent; sai địa điểm rollback
     const image = db.asset(new Uint8Array([1, 2, 3]), "image/png");
     for (let index = 0; index < 5; index++) {
       const { attempt } = storeService(db, "attempts/reserve", { employeeId: person.id, requestId: `generation-${index}`, registration: { name: "Tên đăng ký", agencyName: "HCMC", agencyCode: "000123" } });
-      const invitation = { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: `card-${index}`, name: "Tên đăng ký", agency: "HCMC", campaign: { location: "dalat", agencyCode: "000123", version: 1 }, original: image, portraitSource: image, portrait: image, preview: image, background: image, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "better", outfit: "custom", model: "demo", seed: 1, palette: [] }, createdAt: Date.now(), updatedAt: Date.now(), rsvp: "pending" };
+      const invitation = { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: `card-${index}`, name: "Tên import", agency: "HCMC", campaign: { location: "dalat", agencyCode: "ML", version: 1 }, original: image, portraitSource: image, portrait: image, preview: image, background: image, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "better", outfit: "custom", model: "demo", seed: 1, palette: [] }, createdAt: Date.now(), updatedAt: Date.now(), rsvp: "pending" };
       expect(() => storeService(db, "attempts/complete", { id: attempt.id, invitation: { ...invitation, campaign: { ...invitation.campaign, location: "halong" } } })).toThrow("khớp");
+      expect(() => storeService(db, "attempts/complete", { id: attempt.id, invitation: { ...invitation, campaign: { ...invitation.campaign, agencyCode: "000123" } } })).toThrow("khớp");
       expect(storeService(db, "employees/get", { id: person.id }).generated).toBe(index);
       storeService(db, "attempts/complete", { id: attempt.id, invitation });
       storeService(db, "attempts/complete", { id: attempt.id, invitation });
@@ -112,7 +113,7 @@ test("Hoàn tất/nhận thiệp atomic, idempotent; sai địa điểm rollback
       expect(current.generated).toBe(index + 1); expect(current.pending).toBe(0); expect(current.selectedId).toBe(invitation.id); expect(current.receivedAt).toBeGreaterThan(0);
       const saved = storeService(db, "invitations/get", { id: invitation.id }); expect(saved.issued.card.$asset).toBe(image.$asset); expect(saved.portraitSource.$asset).toBe(image.$asset);
     }
-    expect(() => storeService(db, "attempts/reserve", { employeeId: person.id, requestId: "six", registration: { name: "Tên đăng ký", agencyName: "HCMC", agencyCode: "000123" } })).toThrow("5 lượt");
+    expect(() => storeService(db, "attempts/reserve", { employeeId: person.id, requestId: "six", registration: { name: "Tên đăng ký", agencyName: "HCMC", agencyCode: "000123" } })).toThrow("hết lượt tạo ảnh");
     const cards = storeService(db, "employees/images", { employeeId: person.id }); expect(cards.filter((image: any) => !!image.issued)).toHaveLength(1);
   } finally { db.close(); }
 });
@@ -134,7 +135,7 @@ test("Cập nhật bố cục thiệp cũ giữ nguyên nguồn, lượt, trạn
     const person = storeService(db, "employees/find", { code: "LAYOUT1" }), cookie = await login("employee", "LAYOUT1"), other = await login("employee", "LAYOUT2");
     const old = db.asset(new Uint8Array([1,2,3]), "image/png"), replacement = db.asset(new Uint8Array([4,5,6]), "image/png");
     const { attempt } = storeService(db, "attempts/reserve", { employeeId: person.id, requestId: "layout-attempt", registration: { name: "Tên giữ nguyên", agencyName: "HCMC", agencyCode: "000123" } });
-    storeService(db, "attempts/complete", { id: attempt.id, invitation: { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: "layout-code", name: "Tên giữ nguyên", agency: "HCMC", campaign: { location: "dalat", agencyCode: "000123", version: 1 }, original: old, portraitSource: old, portrait: old, preview: old, background: old, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "faster" }, rsvp: "pending", createdAt: 10, updatedAt: 10 } });
+    storeService(db, "attempts/complete", { id: attempt.id, invitation: { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: "layout-code", name: "Người A", agency: "HCMC", campaign: { location: "dalat", agencyCode: "LAYOUT1", version: 1 }, original: old, portraitSource: old, portrait: old, preview: old, background: old, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "faster" }, rsvp: "pending", createdAt: 10, updatedAt: 10 } });
     const before = db.get("invitations", attempt.invitationId), employeeBefore = db.get("employees", person.id);
     const args = { id: before.id, version: before._version, compositionVersion: CAMPAIGN_COMPOSITION_VERSION, card: replacement, name: "Cannot overwrite", employeeId: "Cannot overwrite" };
     expect((await call("/api/data/campaign/recompose", args, other)).status).toBe(403);

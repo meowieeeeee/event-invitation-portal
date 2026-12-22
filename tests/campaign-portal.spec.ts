@@ -27,6 +27,7 @@ async function admin(page: Page) {
 }
 async function importSample(page: Page) {
   await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles("docs/templates/mau-nhan-vien.xlsx");
+  await page.getByLabel("Mật khẩu cấp 2", { exact: true }).fill("test-level-2");
   await page.getByRole("button", { name: "Import 5 nhân viên", exact: true }).click();
   await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(5);
 }
@@ -39,7 +40,7 @@ async function employee(page: Page, code: string) {
   await page.getByRole("radio", { name: "Đà Lạt", exact: true }).check();
 }
 
-test("Đăng nhập dashboard, import hai cột, danh sách không có địa điểm, kiểm tra lỗi và giữ phiên", async ({ page }) => {
+test("Đăng nhập dashboard, import hai cột, lọc theo địa điểm và tiến độ, kiểm tra lỗi và giữ phiên", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/dashboard"); await capture(page, "dashboard-login-desktop");
   await page.getByLabel("Tài khoản", { exact: true }).fill("manulife");
@@ -54,8 +55,14 @@ test("Đăng nhập dashboard, import hai cột, danh sách không có địa đ
   await template.xlsx.load(await readFile((await (await templateDownload).path())!));
   expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten", "khu_vuc", "dia_diem"]);
   await importSample(page); await capture(page, "dashboard-desktop");
-  await expect(page.getByLabel("Lọc địa điểm", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".campaign-employee-table").getByRole("columnheader", { name: "Địa điểm", exact: true })).toHaveCount(0);
+  const rows = page.locator(".campaign-employee-table tbody tr"), place = page.getByLabel("Lọc địa điểm", { exact: true });
+  await place.selectOption("dalat"); await expect(rows).toHaveCount(0);
+  await place.selectOption("none"); await expect(rows).toHaveCount(5);
+  await page.getByRole("button", { name: "Bỏ lọc", exact: true }).click(); await expect(place).toHaveValue("all");
+  const newcomers = page.getByRole("button", { name: /Chưa tạo ảnh$/ });
+  await newcomers.click(); await expect(newcomers).toHaveAttribute("aria-pressed", "true"); await expect(rows).toHaveCount(5);
+  await page.getByRole("button", { name: /Đã nhận thư mời$/ }).click(); await expect(rows).toHaveCount(0);
+  await page.getByRole("button", { name: "Bỏ lọc", exact: true }).click();
   await page.getByLabel("Tìm nhân viên", { exact: true }).fill("ngoc linh");
   await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(1);
   await page.getByLabel("Tìm nhân viên", { exact: true }).fill("");

@@ -1,0 +1,21 @@
+# Dell Latitude 5430 (i7, 32 GB RAM, Linux): máy chỉ chạy portal.
+#   docker compose -f compose.yaml -f compose.laptop.yaml up -d --build
+# Hoặc chạy scripts/laptop-setup.sh (cài Docker, tắt sleep khi gập máy, build và chạy).
+# Thông số ghi cứng ở đây, .env không ghi đè được. Muốn chỉnh thì sửa trực tiếp file này.
+services:
+  app:
+    environment:
+      # Tách nền local: 8 process (tối đa của code) x 1 luồng, ~0,9 GB RAM/process lúc cao điểm. Tổng luồng vượt số nhân thì chậm đi.
+      CUTOUT_WORKERS: "8"
+      CUTOUT_THREADS: "1"
+      CUTOUT_MAX_QUEUE: "80"
+      # BFL cho mặc định 24 task đang chạy/tài khoản (vượt = 429); chừa 4 cho task bị khách hủy giữa chừng và máy dev.
+      PORTRAIT_CONCURRENCY: "20"
+      PORTRAIT_MAX_QUEUE: "150"
+      PORTRAIT_MAX_WAIT_MS: "120000"
+    volumes:
+      # Ghi đè mount ảnh của NAS: mặc định ./docker-images trên SSD laptop.
+      - ${IMAGE_DIR:-./docker-images}:/app/images
+    # Tối đa RAM cho container, chừa ~4 GB cho OS để máy không bị treo.
+    mem_limit: 28g
+    memswap_limit: 28g

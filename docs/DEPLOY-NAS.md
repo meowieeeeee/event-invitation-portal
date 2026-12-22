@@ -20,6 +20,7 @@ Trình duyệt ──https──> DSM Reverse Proxy ──http:8080──> event
 ```dotenv
 ADMIN_USERNAME=manulife
 ADMIN_PASSWORD=<mật khẩu mạnh>
+ADMIN_DELETE_PASSWORD=<mật khẩu cấp 2 để import và xóa nhân viên>
 BFL_API_KEY=<API key từ dashboard.bfl.ai>
 # Tùy chọn
 HOST_PORT=8080

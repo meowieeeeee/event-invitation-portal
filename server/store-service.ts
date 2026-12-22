@@ -150,6 +150,18 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         }
         return withLimit(db, put("employees", next));
       }
+      // The second-level password is checked in data-handler before this runs.
+      case "employees/delete": {
+        const person = employee(args.employeeId), images = db.all("invitations", "AND employee_id=?", [person.id]);
+        const attempts = db.all<GenerationAttempt>("attempts", "AND employee_id=?", [person.id]);
+        const assets = JSON.stringify([person, images]).matchAll(/"\$asset":"([a-f0-9]{64})"/g);
+        const ids = Array.from(assets, match => match[1]!);
+        for (const image of images) db.delete("invitations", image.id);
+        for (const attempt of attempts) db.delete("attempts", attempt.id);
+        db.delete("employees", person.id);
+        db.removeUnusedAssets(ids);
+        return { id: person.id, code: person.code, name: person.name, images: images.length };
+      }
       case "employees/images": return db.all("invitations", "AND employee_id=? ORDER BY created_at", [args.employeeId]);
       case "employees/select": {
         const person = employee(args.employeeId), image = get("invitations", args.invitationId);
