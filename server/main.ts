@@ -72,7 +72,9 @@ const TYPES: Record<string, string> = {
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".wasm": "application/wasm", ".onnx": "application/octet-stream",
 };
 function sendFile(req: IncomingMessage, res: ServerResponse, file: string, cache: string) {
-  const size = statSync(file).size;
+  const { size, mtimeMs } = statSync(file), etag = `W/"${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}"`;
+  res.setHeader("ETag", etag);
+  if (req.headers["if-none-match"]?.split(",").some(value => value.trim() === etag)) { res.writeHead(304, { "Cache-Control": cache }); res.end(); return; }
   res.writeHead(200, { "Content-Type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream", "Content-Length": size, "Cache-Control": cache });
   if (req.method === "HEAD") { res.end(); return; }
   createReadStream(file).on("error", () => res.destroy()).pipe(res);
@@ -85,7 +87,7 @@ function serveStatic(req: IncomingMessage, res: ServerResponse) {
   try { path = decodeURIComponent(raw); } catch { res.writeHead(400); res.end(); return; }
   const file = resolve(dist, `.${path}`);
   if (file.startsWith(dist + sep) && existsSync(file) && statSync(file).isFile())
-    return sendFile(req, res, file, path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=300");
+    return sendFile(req, res, file, path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : /\.(webp|png|jpe?g|svg|woff2?|ttf|mp4)$/i.test(path) ? "public, max-age=86400" : "public, max-age=300");
   // Missing files under a file-like path are real 404s (never index.html served as an image).
   if (extname(path)) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("Not found"); return; }
   sendFile(req, res, join(dist, "index.html"), "no-cache");

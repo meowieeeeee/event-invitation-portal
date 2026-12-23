@@ -5,6 +5,7 @@ import { poseReferenceImages } from "../activate/pose-reference";
 import { GENERATION_POSES, MODELS, type GenerationPose, type PortraitResult } from "../activate/types";
 import { CAMPAIGN_ASSETS } from "./locations";
 import { fetchWithBusyRetry, type QueueWatcher } from "./busy-retry";
+import { requestPortrait } from "./portrait-job";
 
 const gestures: Record<GenerationPose, string> = {
   stronger: "Bend the right elbow and raise one compact closed cheering fist beside the right shoulder, as in image 3. Keep the wrist straight and the thumb naturally outside the curled fingers.",
@@ -49,8 +50,8 @@ export async function generateEventPortrait(original: Blob, pose: GenerationPose
   form.set("input_image_3", references.hand, `${pose}-hand-detail.png`);
   form.set("prompt", eventPortraitPrompt(pose));
   let response: Response;
-  // Server may queue up to ~90 s plus ~170 s provider time; 429 busy answers are retried.
-  try { response = await fetchWithBusyRetry(() => fetch("/api/portrait/generate", { method: "POST", body: form, signal: AbortSignal.timeout(280_000) }), queue); }
+  // Queue plus provider time can exceed the proxy limit, so the result is polled; 429 busy answers are retried.
+  try { response = await fetchWithBusyRetry(() => requestPortrait(form), queue); }
   catch { throw new Error("Dịch vụ tạo ảnh chưa phản hồi. Ảnh và thông tin của bạn vẫn được giữ, lượt lỗi không bị trừ."); }
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));

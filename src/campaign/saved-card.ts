@@ -9,10 +9,12 @@ export type InvitationCard = {
   /** The guest's photo, downloaded only when they create another invitation. */
   original: () => Promise<Blob>;
 };
+/** A finished card as uploaded. The background is a fixed file of the site, already drawn into `preview`: it is not sent again. */
+export type FinishedInvitation = Omit<EmployeeInvitation, "background">;
 export type InvitationThumbnail = { id: string; name: string; thumbnail: string; full: string };
 
 /** `record` may hold blobs or references to saved images. */
-export async function toCard(record: EmployeeInvitation): Promise<InvitationCard> {
+export async function toCard(record: FinishedInvitation): Promise<InvitationCard> {
   const image: unknown = await hydrate(record.issued?.card ?? record.preview);
   if (!(image instanceof Blob)) throw new Error("Không tìm thấy ảnh thư mời. Hãy thử lại.");
   return { id: record.id, name: record.name, location: record.campaign?.location, image, original: () => hydrate(record.original) };

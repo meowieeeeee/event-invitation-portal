@@ -2,9 +2,9 @@ import { referenceImage, loadImage, canvasBlob } from "./images";
 import type { GenerationPose } from "./types";
 
 const assets: Record<GenerationPose, string> = {
-  stronger: "/pose-references/stronger-v1.png",
-  faster: "/pose-references/faster-v1.png",
-  better: "/pose-references/better-v1.png",
+  stronger: "/pose-references/stronger-v1.webp",
+  faster: "/pose-references/faster-v1.webp",
+  better: "/pose-references/better-v1.webp",
 };
 const cache: Partial<Record<GenerationPose, Promise<{ pose: Blob; hand: Blob }>>> = {};
 // Normalized regions include the complete active hand and wrist, not the face.

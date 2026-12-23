@@ -33,6 +33,11 @@ export function campaignGraphic(url: string) {
   })().catch(error => { graphics.delete(url); throw error; }));
   return graphics.get(url)!;
 }
+/** Best effort: a failure here is reported when the card is composed. */
+export function preloadComposition(location: EventLocation) {
+  void campaignAsset(LOCATIONS[location].background).catch(() => {});
+  void campaignGraphic(LOCATIONS[location].keyVisual).catch(() => {});
+}
 export async function composeInvitation(input: { location: EventLocation; name: string; agencyName: string; agencyCode: string; portrait: Blob }) {
   // fonts.ready alone does not load a face first used by an offscreen canvas.
   // Otherwise the first PNG can use a fallback font and differ after a reload.

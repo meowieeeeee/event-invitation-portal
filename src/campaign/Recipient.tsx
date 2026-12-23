@@ -6,21 +6,22 @@ import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
 import { ImagePreview } from "../activate/ImagePreview";
 import { CAMPAIGN } from "../activate/types";
-import type { Employee, EmployeeInvitation, GenerationAttempt } from "../activate/employees/types";
+import type { Employee, GenerationAttempt } from "../activate/employees/types";
+import { poseReferenceImages } from "../activate/pose-reference";
 import { GENERATION_LIMIT } from "../activate/employees/types";
 import { portal } from "./api";
 import type { QueueWatcher } from "./busy-retry";
 import { QueueWaitNotice } from "./QueueWaitNotice";
 import { GenerationQuota } from "./GenerationQuota";
 import { CAMPAIGN_ASSETS, LOCATIONS } from "./locations";
-import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION, composeInvitation } from "./composition";
+import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION, composeInvitation, preloadComposition } from "./composition";
 import { generateEventPortrait, randomSeed } from "./generation";
 import { PosePicker } from "./PosePicker";
 import { LocationPicker } from "./LocationPicker";
 import type { EventLocation } from "./locations";
 import type { GenerationPose } from "../activate/types";
 import { uuid } from "../activate/uuid";
-import { toCard, type InvitationCard, type InvitationThumbnail } from "./saved-card";
+import { toCard, type FinishedInvitation, type InvitationCard, type InvitationThumbnail } from "./saved-card";
 import { RecipientGallery } from "./RecipientGallery";
 import { canSaveToPhotos, saveInvitation } from "./save-invitation";
 import "./campaign.css";
@@ -87,6 +88,9 @@ export default function Recipient() {
     void refresh(); const timer = window.setInterval(() => void refresh(), 5000);
     return () => { mounted = false; window.clearInterval(timer); };
   }, [employee?.id, busy, card?.id, showResult]);
+  // Fetch the artwork while the guest fills in the form, not while they wait for the card.
+  const signedIn = !!employee;
+  useEffect(() => { if (signedIn && location && original) { preloadComposition(location); void poseReferenceImages(pose).catch(() => {}); } }, [signedIn, location, original, pose]);
   /** Loads the received card on demand, when the guest asks to see it. */
   async function openReceived() {
     if (opening) return;
@@ -147,11 +151,11 @@ export default function Recipient() {
       const person = reservation.employee;
       const composed = await composeInvitation({ location: person.location!, name: person.registeredName!, agencyName: person.agencyName ?? "", agencyCode: person.agencyCode!, portrait });
       const now = Date.now();
-      const invitation: EmployeeInvitation = {
+      const invitation: FinishedInvitation = {
         id: attempt.invitationId, employeeId: employee.id, eventId: CAMPAIGN.id, code: uuid(), name: person.registeredName!, agency: person.agencyName ?? "",
         campaign: { location: person.location!, agencyCode: person.agencyCode!, version: CAMPAIGN_COMPOSITION_VERSION }, original, portrait, portraitSource: result.blob, portraitIdentity: result.identityReference,
         portraitMatteVersion: PORTRAIT_MATTE_VERSION, sourceVersion: 1, portraitVersion: 1, revision: 1, layoutVersion: CAMPAIGN_LAYOUT_VERSION,
-        background: composed.background, preview: composed.card, selection: result.selection, rsvp: "pending", createdAt: now, updatedAt: now,
+        preview: composed.card, selection: result.selection, rsvp: "pending", createdAt: now, updatedAt: now,
       };
       if (active.current) setStatus("Đang gửi thư mời lên máy chủ, vui lòng giữ trang này…");
       await portal.complete(attempt.id, invitation);

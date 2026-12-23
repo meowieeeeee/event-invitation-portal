@@ -4,6 +4,7 @@ import { MODELS } from "../src/activate/types.ts";
 import { BusyError, Limiter, type LimiterOptions } from "./concurrency.ts";
 import { requestOrigin } from "./request-url.ts";
 import { registerQueue } from "./queue-registry.ts";
+import { JOB_ID, JOB_RESULT_HEADER, PortraitJobs, pendingJob } from "./portrait-jobs.ts";
 
 type ErrorDetails = { upstreamStatus?: number; providerCodes?: number[]; requestId?: string; networkCode?: string; code?: string };
 const json = (error: string, status: number, details: ErrorDetails = {}, extraHeaders: Record<string, string> = {}) =>
@@ -17,6 +18,14 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
   const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
   signal?.addEventListener("abort", onAbort, { once: true });
 });
+/** The connection was never made, so the provider cannot have started (or charged for) an image. */
+const CONNECT_FAILURES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+const networkCode = (error: unknown) => {
+  const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;
+  return typeof code === "string" && /^[A-Z0-9_]{3,40}$/.test(code) ? code : undefined;
+};
+/** Polls and downloads that may fail in a row before an image already being made is given up. */
+const MAX_FETCH_FAILURES = 5;
 async function limitedBody(request: Request) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error("Thiếu ảnh chân dung.");
@@ -213,18 +222,32 @@ export function createPortraitHandler(
     try {
       let submitted: Response;
       for (let attempt = 0; ; attempt++) {
-        submitted = await fetcher("https://api.bfl.ai/v1/flux-3.1-image", { method: "POST", headers, body: payload, signal, redirect: "error" });
         const delay = retryDelays[attempt];
-        if (submitted.status !== 429 || delay === undefined) break;
+        try { submitted = await fetcher("https://api.bfl.ai/v1/flux-3.1-image", { method: "POST", headers, body: payload, signal, redirect: "error" }); }
+        catch (error) {
+          if (signal.aborted || delay === undefined || !CONNECT_FAILURES.has(networkCode(error) ?? "")) throw error;
+          await sleep(delay, signal); continue;
+        }
+        if (![429, 502, 503].includes(submitted.status) || delay === undefined) break;
         await submitted.body?.cancel();
         await sleep(delay, signal);
       }
       if (!submitted.ok) return providerError(submitted.status);
       const job = await submitted.json();
       const pollingURL = trustedURL(job?.polling_url, true);
+      // The image is already being made: a short network drop must not throw it away.
+      const patient = async <T>(work: () => Promise<T>): Promise<T> => {
+        for (let failures = 1; ; failures++) {
+          try { return await work(); }
+          catch (error) {
+            if (signal.aborted || !networkCode(error) || failures >= MAX_FETCH_FAILURES) throw error;
+            await sleep(1_000, signal);
+          }
+        }
+      };
       while (true) {
         signal.throwIfAborted();
-        const poll = await fetcher(pollingURL, { headers, signal, redirect: "error" });
+        const poll = await patient(() => fetcher(pollingURL, { headers, signal, redirect: "error" }));
         if (!poll.ok) {
           if (poll.status === 429 || poll.status >= 500) {
             await poll.body?.cancel();
@@ -238,7 +261,7 @@ export function createPortraitHandler(
           return json("BFL đã chặn yêu cầu hoặc kết quả bằng bộ lọc nội dung. Hãy chọn ảnh khác hoặc điều chỉnh mô tả.", 422, { code: "PORTRAIT_OUTPUT_FLAGGED" });
         if (result?.status === "Ready") {
           const imageURL = trustedURL(result.result?.sample, false);
-          const response = await fetcher(imageURL, { signal, redirect: "error" });
+          const response = await patient(() => fetcher(imageURL, { signal, redirect: "error" }));
           if (!response.ok) return providerError(response.status);
           const reader = response.body?.getReader();
           if (!reader) return json("BFL trả ảnh rỗng.", 502);
@@ -265,16 +288,24 @@ export function createPortraitHandler(
       if (clientSignal.aborted) throw error;
       if (signal.aborted || (error instanceof Error && error.name === "TimeoutError"))
         return json("Dịch vụ AI quá thời gian chờ. Hãy thử lại sau.", 504);
-      const cause = (error as { cause?: { code?: unknown } })?.cause;
-      const code = typeof cause?.code === "string" && /^[A-Z0-9_]{3,40}$/.test(cause.code) ? cause.code : undefined;
-      return json("Không kết nối được dịch vụ tạo ảnh BFL hoặc phản hồi không hợp lệ.", 502, { networkCode: code });
+      return json("Không kết nối được dịch vụ tạo ảnh BFL hoặc phản hồi không hợp lệ.", 502, { networkCode: networkCode(error) });
     }
   }
+}
+
+/** One line per request: how long it took and, on failure, why. Never logs the prompt, photos or key. */
+async function logged(work: Promise<Response>): Promise<Response> {
+  const started = Date.now(), response = await work, ok = response.ok;
+  const details: Record<string, unknown> = ok ? {} : await response.clone().json().catch(() => ({}));
+  console[ok ? "log" : "warn"](JSON.stringify({ time: new Date().toISOString(), level: ok ? "info" : "warn", message: ok ? "Đã tạo chân dung" : "Tạo chân dung lỗi", status: response.status, ms: Date.now() - started,
+    ...(ok ? {} : { error: details.error, code: details.code, upstreamStatus: details.upstreamStatus, networkCode: details.networkCode }) }));
+  return response;
 }
 
 export function portraitProxy(defaults: PortraitDefaults = {}, options: PortraitOptions = {}): Plugin {
   const limiter = options.limiter ?? new Limiter({ concurrency: options.concurrency ?? 4, maxQueue: options.maxQueue ?? 40, maxWaitMs: options.maxWaitMs ?? 90_000 });
   const handle = createPortraitHandler(fetch, defaults, { ...options, limiter });
+  const jobs = new PortraitJobs();
   const attach = (server: {
     middlewares: {
       use: (
@@ -291,14 +322,14 @@ export function portraitProxy(defaults: PortraitDefaults = {}, options: Portrait
       const stats = limiter.stats;
       return { running: stats.running, queued: stats.queued, capacity: stats.concurrency, maxQueue: stats.maxQueue };
     });
-    server.httpServer?.once("close", unregister);
+    server.httpServer?.once("close", () => { unregister(); jobs.close(); });
     server.middlewares.use(async (req, res, next) => {
       const path = req.url?.split("?")[0];
       if (!path?.startsWith("/api/portrait/")) {
         next();
         return;
       }
-      let response: Response;
+      let response!: Response;
       try {
         const url = new URL(req.url!, requestOrigin(req));
         if (req.headers.origin && req.headers.origin !== url.origin)
@@ -311,6 +342,10 @@ export function portraitProxy(defaults: PortraitDefaults = {}, options: Portrait
             mode: "fast",
             model: MODELS.flux31Fast,
           });
+        else if (path.startsWith("/api/portrait/jobs/")) {
+          const id = path.slice("/api/portrait/jobs/".length);
+          response = req.method !== "GET" ? json("Chỉ nhận yêu cầu GET.", 405) : JOB_ID.test(id) ? await jobs.result(id) : json("Không tìm thấy dịch vụ.", 404);
+        }
         else if (path !== "/api/portrait/generate")
           response = json("Không tìm thấy dịch vụ.", 404);
         else {
@@ -333,11 +368,23 @@ export function portraitProxy(defaults: PortraitDefaults = {}, options: Portrait
             init.body = Readable.toWeb(req) as ReadableStream<Uint8Array>;
             init.duplex = "half";
           }
-          response = await handle(new Request(url, init));
+          const jobId = req.headers["x-portrait-job-id"];
+          if (typeof jobId === "string" && JOB_ID.test(jobId) && req.method === "POST") {
+            // Take the whole upload first, then answer at once; the browser polls /jobs/:id.
+            const request = new Request(url, init);
+            let body: Uint8Array<ArrayBuffer> | undefined;
+            try { body = await limitedBody(request); }
+            catch (error) { response = json(error instanceof Error && /vượt quá|Thiếu ảnh/.test(error.message) ? error.message : "Không đọc được yêu cầu tạo chân dung.", 400); }
+            if (body) {
+              jobs.start(jobId, signal => logged(handle(new Request(url, { method: "POST", headers: { "Content-Type": headers.get("content-type") ?? "" }, body, signal }))));
+              response = pendingJob(jobId);
+            }
+          } else response = await logged(handle(new Request(url, init)));
         }
       } catch {
         response = json("Không kết nối được dịch vụ tạo chân dung.", 502);
       }
+      if (!response.headers.has(JOB_RESULT_HEADER) && response.status !== 202) response.headers.set(JOB_RESULT_HEADER, "done");
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     });
