@@ -82,6 +82,7 @@ export function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }
           onDefaultLimit={setDefaultLimit} onEmployeeLimit={setEmployeeLimit} onDetail={setDetailId} onDelete={setRemoving} />
       </div>
     </main>
+    <footer className="dashboard-footer"><small>Version 1.0.1</small></footer>
     {detail && <EmployeeDetail employee={detail} defaultLimit={defaultLimit} onLimit={limit => setEmployeeLimit(detail, limit)} onClose={() => setDetailId(undefined)} />}
     {removing && <DeleteEmployeeDialog key={removing.id} employee={removing} onClose={() => setRemoving(undefined)}
       onDelete={async password => { await deleteEmployee(removing, password); setRemoving(undefined); setNotice(`Đã xóa ${removing.name} (${removing.code}).`); }} />}

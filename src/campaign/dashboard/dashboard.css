@@ -6,6 +6,8 @@
   font-family: var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink);
 }
 .event-dashboard { min-height: 100svh; padding-bottom: 48px; background: var(--surface); color-scheme: light; }
+.dashboard-footer { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 10; padding: 2px 6px; background: var(--surface); color: var(--muted); text-align: left; }
+.dashboard-footer small { font-size: 12px; }
 .event-dashboard :is(a, button, select, summary):focus-visible, .dashboard-login :is(a, button):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* Controls */
