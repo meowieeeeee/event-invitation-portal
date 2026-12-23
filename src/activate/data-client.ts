@@ -1,4 +1,4 @@
-type Asset = { $asset: string; type: string; size: number };
+export type Asset = { $asset: string; type: string; size: number };
 const blobAssets = new WeakMap<Blob, Asset>();
 const assetCache = new Map<string, Promise<Blob>>();
 
@@ -14,8 +14,14 @@ function encode(value: any, form: FormData, uploads: Map<Blob, string>): any {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key,item]) => [key, encode(item,form,uploads)]));
   return value;
 }
-async function hydrate(value: any): Promise<any> {
-  if (!value || typeof value !== "object") return value;
+/** Reference of a saved image, whether or not its bytes were downloaded. */
+export function assetOf(value: unknown): Asset | undefined {
+  if (value instanceof Blob) return blobAssets.get(value);
+  return value && typeof value === "object" && "$asset" in value && typeof value.$asset === "string" ? value as Asset : undefined;
+}
+/** Downloads every image referenced inside `value`. */
+export async function hydrate(value: any): Promise<any> {
+  if (!value || typeof value !== "object" || value instanceof Blob) return value;
   if (typeof value.$asset === "string") {
     const asset = value as Asset;
     if (!assetCache.has(asset.$asset)) {
@@ -30,6 +36,10 @@ async function hydrate(value: any): Promise<any> {
   return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key,item]) => [key, await hydrate(item)])));
 }
 export async function rawDataCall<T = any>(operation: string, args: unknown = {}, timeoutMs = 120_000): Promise<T> {
+  return hydrate(await recordCall(operation, args, timeoutMs));
+}
+/** Same call, but saved images stay as references: nothing is downloaded until it is needed. */
+export async function recordCall(operation: string, args: unknown = {}, timeoutMs = 120_000): Promise<unknown> {
   const form = new FormData(), uploads = new Map<Blob,string>();
   const json = JSON.stringify(encode(args, form, uploads));
   if (uploads.size) form.set("json", json);
@@ -43,7 +53,7 @@ export async function rawDataCall<T = any>(operation: string, args: unknown = {}
   }
   const result = await response.json().catch(() => undefined);
   if (!response.ok || !result || !("value" in result)) throw new Error(result?.error ?? "Máy chủ chưa đọc được dữ liệu SQLite.");
-  return result.value === null ? undefined : hydrate(result.value);
+  return result.value === null ? undefined : result.value;
 }
 export async function dataCall<T = any>(operation: string, args: unknown = {}): Promise<T> {
   const { ensureLegacyMigration } = await import("./legacy-migration");

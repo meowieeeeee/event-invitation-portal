@@ -1,7 +1,8 @@
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
 import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import type { EventLocation } from "./locations";
-import { rawDataCall } from "../activate/data-client";
+import { rawDataCall, recordCall } from "../activate/data-client";
+import { toCard, toThumbnail, type InvitationCard, type InvitationThumbnail } from "./saved-card";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
 import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
 import { QueueStatusSchema, type QueueStatus } from "./queue-status";
@@ -11,6 +12,18 @@ import { z } from "zod";
 
 const repairs = new Map<string, Promise<EmployeeInvitation>>();
 const needsMatteRepair = (record: EmployeeInvitation) => !!record.portraitSource && (record.portraitMatteVersion ?? 0) < PORTRAIT_MATTE_VERSION;
+const outdated = (record: EmployeeInvitation) => !!record.campaign && !!record.portrait && (record.campaign.version < CAMPAIGN_COMPOSITION_VERSION || needsMatteRepair(record));
+/** Older cards still take the full download below, once, to be rebuilt. */
+const current = async (record: EmployeeInvitation) => outdated(record) ? await invitation(record.id) ?? record : record;
+async function card(id: string): Promise<InvitationCard | undefined> {
+  const record = await recordCall("invitations/get", { id }) as EmployeeInvitation | undefined;
+  return record && toCard(await current(record));
+}
+async function thumbnails(employeeId: string): Promise<InvitationThumbnail[]> {
+  const records = await recordCall("employees/images", { employeeId }) as EmployeeInvitation[];
+  return (await Promise.all(records.map(current))).flatMap(record => toThumbnail(record) ?? []);
+}
+/** Every image of one invitation. Screens should use `card` or `thumbnails`. */
 async function invitation(id: string) {
   const record = await rawDataCall<(EmployeeInvitation & { _version: number }) | undefined>("invitations/get", { id });
   if (!record?.campaign || (record.campaign.version >= CAMPAIGN_COMPOSITION_VERSION && !needsMatteRepair(record)) || !record.portrait) return record;
@@ -74,10 +87,8 @@ export const portal = {
   employee: async (id: string) => (await rawDataCall<{ employee: Employee }>("employees/snapshot", { id })).employee,
   invitation,
   select: (employeeId: string, invitationId: string) => rawDataCall("employees/select", { employeeId, invitationId }),
-  images: async (employeeId: string) => {
-    const images = await rawDataCall<EmployeeInvitation[]>("employees/images", { employeeId });
-    return Promise.all(images.map(image => image.campaign && (image.campaign.version < CAMPAIGN_COMPOSITION_VERSION || needsMatteRepair(image)) ? invitation(image.id).then(updated => updated ?? image) : image));
-  },
+  card,
+  thumbnails,
   reserve: (employeeId: string, requestId: string, registration: { name: string; agencyName: string; agencyCode: string; location?: EventLocation }) => rawDataCall<{ attempt: GenerationAttempt; reused: boolean; employee: Employee }>("attempts/reserve", { employeeId, requestId, registration }),
   renew: (id: string) => rawDataCall("attempts/renew", { id }),
   fail: (id: string, error: string) => rawDataCall("attempts/fail", { id, error }),

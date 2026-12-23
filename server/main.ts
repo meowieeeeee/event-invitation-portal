@@ -25,7 +25,7 @@ if (!env.BFL_API_KEY?.trim()) log("warn", "Chưa có BFL_API_KEY: không tạo �
 const imageDir = env.EVENT_PORTAL_IMAGE_DIR?.trim() ? resolve(root, env.EVENT_PORTAL_IMAGE_DIR.trim()) : undefined;
 const credentials = { account: env.CLOUDFLARE_ACCOUNT_ID?.trim() || undefined, token: env.CLOUDFLARE_API_TOKEN?.trim() || undefined };
 const plugins = [
-  dataProxy(resolve(root, env.EVENT_PORTAL_DB_PATH || "data/event-portal.sqlite"), false, { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD, secondPassword: env.ADMIN_DELETE_PASSWORD }, imageDir),
+  dataProxy(resolve(root, env.EVENT_PORTAL_DB_PATH || "data/event-portal.sqlite"), false, { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD, secondPassword: env.ADMIN_DELETE_PASSWORD }, imageDir, env.CUTOUT_PYTHON),
   cutoutProxy(root, env.CUTOUT_PYTHON, {
     workers: envNumber(env.CUTOUT_WORKERS, 2, 1, 8), threads: envNumber(env.CUTOUT_THREADS, 2, 1, 8), maxQueue: envNumber(env.CUTOUT_MAX_QUEUE, 24, 1, 200), prewarm: true,
   }),

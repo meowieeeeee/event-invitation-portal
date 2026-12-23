@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { portal } from "../api";
 import { LOCATIONS } from "../locations";
-import { ImagePreview } from "../../activate/ImagePreview";
-import type { Employee, EmployeeInvitation } from "../../activate/employees/types";
+import { SavedImagePreview } from "../../activate/ImagePreview";
+import type { Employee } from "../../activate/employees/types";
+import type { InvitationThumbnail } from "../saved-card";
 import { errorText, formatTime } from "./format";
 import { LimitStepper } from "./LimitStepper";
 
@@ -11,10 +12,10 @@ type EmployeeDetailProps = { employee: Employee; defaultLimit: number; onLimit: 
 export function EmployeeDetail({ employee, defaultLimit, onLimit, onClose }: EmployeeDetailProps) {
   const limit = employee.limit ?? defaultLimit, custom = employee.generationLimit !== undefined;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [images, setImages] = useState<EmployeeInvitation[]>(), [error, setError] = useState("");
+  const [images, setImages] = useState<InvitationThumbnail[]>(), [error, setError] = useState("");
   useEffect(() => {
     const element = dialog.current!; element.showModal(); let mounted = true;
-    void portal.images(employee.id).then(value => { if (mounted) setImages(value); }).catch(error => { if (mounted) setError(errorText(error)); });
+    void portal.thumbnails(employee.id).then(value => { if (mounted) setImages(value); }).catch(error => { if (mounted) setError(errorText(error)); });
     return () => { mounted = false; element.close(); };
   }, [employee.id]);
   return <dialog ref={dialog} className="dashboard-detail" aria-labelledby="employee-detail-heading" onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose(); } }}>
@@ -33,6 +34,6 @@ export function EmployeeDetail({ employee, defaultLimit, onLimit, onClose }: Emp
     {limit < employee.generated && <p className="dashboard-limit-note">Nhân viên đã tạo {employee.generated} ảnh, nhiều hơn giới hạn mới. Ảnh đã có được giữ nguyên; chỉ không tạo thêm.</p>}
     {error && <p className="dashboard-error" role="alert">{error}</p>}{!images && !error && <p role="status">Đang mở bộ ảnh…</p>}
     {images && !images.length && <p>Nhân viên chưa tạo ảnh.</p>}
-    <div className="dashboard-image-history">{images?.map(image => <article key={image.id}><ImagePreview blob={image.preview} alt={`Thư mời ${image.name}`} /><span>{image.id === employee.selectedId ? "Thư mời đang dùng" : "Ảnh đã tạo"}</span></article>)}</div>
+    <div className="dashboard-image-history">{images?.map(image => <article key={image.id}><SavedImagePreview thumbnail={image.thumbnail} full={image.full} alt={`Thư mời ${image.name}`} /><span>{image.id === employee.selectedId ? "Thư mời đang dùng" : "Ảnh đã tạo"}</span></article>)}</div>
   </dialog>;
 }

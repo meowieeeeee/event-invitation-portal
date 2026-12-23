@@ -20,6 +20,7 @@ import { LocationPicker } from "./LocationPicker";
 import type { EventLocation } from "./locations";
 import type { GenerationPose } from "../activate/types";
 import { uuid } from "../activate/uuid";
+import { toCard, type InvitationCard, type InvitationThumbnail } from "./saved-card";
 import { RecipientGallery } from "./RecipientGallery";
 import { canSaveToPhotos, saveInvitation } from "./save-invitation";
 import "./campaign.css";
@@ -48,7 +49,7 @@ export default function Recipient() {
   const [name, setName] = useState(""), [agencyName, setAgencyName] = useState(""), [agencyCode, setAgencyCode] = useState("");
   const [pose, setPose] = useState<GenerationPose>("stronger"), [location, setLocation] = useState<EventLocation>();
   const [original, setOriginal] = useState<Blob>(), [fileName, setFileName] = useState("");
-  const [card, setCard] = useState<EmployeeInvitation>(), [showResult, setShowResult] = useState(false);
+  const [card, setCard] = useState<InvitationCard>(), [showResult, setShowResult] = useState(false);
   const [busy, setBusy] = useState(false), [checkingImage, setCheckingImage] = useState(false);
   const [choosing, setChoosing] = useState(false), [opening, setOpening] = useState(false);
   const [error, setError] = useState<Notice>(), [status, setStatus] = useState("");
@@ -77,8 +78,8 @@ export default function Recipient() {
         setEmployee(current);
         // Signing in never downloads the received card; only an open result screen follows the selection.
         if (showResult && current.selectedId && current.selectedId !== card?.id) {
-          const image = await portal.invitation(current.selectedId);
-          if (mounted && image) { setCard(image); setOriginal(image.original); }
+          const image = await portal.card(current.selectedId);
+          if (mounted && image) { setCard(image); setOriginal(undefined); }
         }
       } catch (error) { if (mounted) setError(toNotice(error)); }
       finally { reading = false; }
@@ -94,9 +95,9 @@ export default function Recipient() {
     if (!employee?.selectedId) return;
     setOpening(true);
     try {
-      const image = await portal.invitation(employee.selectedId);
+      const image = await portal.card(employee.selectedId);
       if (!image) throw new Error("Không tìm thấy thư mời đã nhận. Hãy thử lại.");
-      if (active.current) { setCard(image); setOriginal(chosen => chosen ?? image.original); setShowResult(true); }
+      if (active.current) { setCard(image); setShowResult(true); }
     } catch (error) { if (active.current) setError(toNotice(error)); }
     finally { if (active.current) setOpening(false); }
   }
@@ -106,15 +107,23 @@ export default function Recipient() {
       setUsername(""); setPassword(""); setName(""); setAgencyName(""); setAgencyCode(""); setLocation(undefined); setFileName(""); setError(undefined); setStatus("");
     } catch (error) { setError(toNotice(error)); }
   }
-  async function choose(image: EmployeeInvitation) {
+  async function choose(image: InvitationThumbnail) {
     if (!employee || choosing) return;
     setChoosing(true); setError(undefined);
     try {
       await portal.select(employee.id, image.id);
-      const [saved, person] = await Promise.all([portal.invitation(image.id), portal.employee(employee.id)]);
-      if (active.current) { setCard(saved); setEmployee(person); setOriginal(saved?.original); }
+      const [saved, person] = await Promise.all([portal.card(image.id), portal.employee(employee.id)]);
+      if (active.current) { setCard(saved); setEmployee(person); setOriginal(undefined); setFileName(""); }
     } catch (error) { if (active.current) setError(toNotice(error)); }
     finally { if (active.current) setChoosing(false); }
+  }
+  /** Back to the form with the photo of the card on screen, unless the guest already picked one. */
+  function createAnother() {
+    setShowResult(false); setError(undefined);
+    if (original || !card) return;
+    const picks = uploading.current;
+    void card.original().then(photo => { if (active.current && uploading.current === picks) setOriginal(chosen => chosen ?? photo); })
+      .catch(() => {}); // The guest can simply choose a photo again.
   }
   async function receive() {
     if (!employee || !location || !original || creating.current) return;
@@ -147,7 +156,7 @@ export default function Recipient() {
       if (active.current) setStatus("Đang gửi thư mời lên máy chủ, vui lòng giữ trang này…");
       await portal.complete(attempt.id, invitation);
       // The browser already holds every image it just uploaded: show them instead of downloading them again.
-      if (active.current) { setCard(invitation); setShowResult(true); setEmployee(await portal.employee(employee.id)); setStatus(""); }
+      if (active.current) { setCard(await toCard(invitation)); setShowResult(true); setEmployee(await portal.employee(employee.id)); setStatus(""); }
     } catch (error) {
       if (attempt) await portal.fail(attempt.id, message(error)).catch(() => {});
       if (active.current) { setError(toNotice(error)); setStatus(""); }
@@ -173,16 +182,16 @@ export default function Recipient() {
   </CampaignFrame>;
   const locked = { location: !!employee.location };
   const limit = employee.limit ?? GENERATION_LIMIT, remaining = Math.max(0, limit - employee.generated - employee.pending);
-  if (showResult && card?.preview) return <main className="campaign-screen campaign-result-screen"><section className="campaign-result">
+  if (showResult && card) return <main className="campaign-screen campaign-result-screen"><section className="campaign-result">
     <h1 className="visually-hidden">Thư mời của {card.name}</h1>
     {/* One screen: centered preview, strip of generated cards, download, then logout. */}
-    <div className="campaign-result-preview"><ImagePreview blob={card.preview} alt={`Thư mời ${card.name}${card.campaign ? ` · ${LOCATIONS[card.campaign.location].label}` : ""}`} /></div>
+    <div className="campaign-result-preview"><ImagePreview blob={card.image} alt={`Thư mời ${card.name}${card.location ? ` · ${LOCATIONS[card.location].label}` : ""}`} /></div>
     <GenerationQuota className="campaign-quota-result" limit={limit} generated={employee.generated} pending={employee.pending} />
     <RecipientGallery employee={employee} choosing={choosing} onChoose={image => void choose(image)} />
     <div className="campaign-result-actions">{choosing && <CampaignNotice busy notice={{ tone: "info", text: "Đang đổi thư mời…" }} />}
       <div className="campaign-result-buttons">
-        {remaining > 0 && <button className="campaign-download" disabled={choosing} onClick={() => { setShowResult(false); setError(undefined); }}><RefreshCw size={18} />Tạo lại ảnh</button>}
-        <button className="campaign-download" disabled={choosing} onClick={() => void saveInvitation(card.issued?.card ?? card.preview!, `thu-moi-${employee.code}.png`)}><Download size={18} />Tải thư mời</button>
+        {remaining > 0 && <button className="campaign-download" disabled={choosing} onClick={createAnother}><RefreshCw size={18} />Tạo lại ảnh</button>}
+        <button className="campaign-download" disabled={choosing} onClick={() => void saveInvitation(card.image, `thu-moi-${employee.code}.png`)}><Download size={18} />Tải thư mời</button>
       </div>
       {toPhotos && <p className="campaign-save-hint">Chọn <strong>“Lưu hình ảnh”</strong> để lưu thư mời vào ứng dụng Ảnh.</p>}
       {error && <CampaignNotice notice={error} />}

@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
     maxQueue: envNumber(env.CUTOUT_MAX_QUEUE, 24, 1, 200),
   };
   return {
-    plugins: [react(), dataProxy(resolve(process.cwd(), env.EVENT_PORTAL_DB_PATH || "data/event-portal.sqlite"), env.EVENT_PORTAL_TEST_MODE === "1", { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD, secondPassword: env.ADMIN_DELETE_PASSWORD }, env.EVENT_PORTAL_IMAGE_DIR?.trim() ? resolve(process.cwd(), env.EVENT_PORTAL_IMAGE_DIR.trim()) : undefined), cutoutProxy(process.cwd(), env.CUTOUT_PYTHON, cutout), portraitProxy({ apiKey: env.BFL_API_KEY?.trim() || undefined }, portrait), logoProxy(credentials)],
+    plugins: [react(), dataProxy(resolve(process.cwd(), env.EVENT_PORTAL_DB_PATH || "data/event-portal.sqlite"), env.EVENT_PORTAL_TEST_MODE === "1", { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD, secondPassword: env.ADMIN_DELETE_PASSWORD }, env.EVENT_PORTAL_IMAGE_DIR?.trim() ? resolve(process.cwd(), env.EVENT_PORTAL_IMAGE_DIR.trim()) : undefined, env.CUTOUT_PYTHON), cutoutProxy(process.cwd(), env.CUTOUT_PYTHON, cutout), portraitProxy({ apiKey: env.BFL_API_KEY?.trim() || undefined }, portrait), logoProxy(credentials)],
     server: { allowedHosts: [publicOrigin.hostname], fs: { deny: [".env", ".env.*", "*.{crt,pem,key,p12,pfx,cer,der}", ".npmrc", ".yarnrc.yml", "**/.git/**", "**/data/**", "**/.venv-cutout/**", "**/.cutout-models/**"] } },
     // Prebundle the lazy LED dependencies before a tab opens mid-session.
     optimizeDeps: { include: ["gsap", "@gsap/react"] },

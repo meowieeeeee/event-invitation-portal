@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import { SqliteStore, StoreError } from "./sqlite-store.ts";
 import { storeService } from "./store-service.ts";
 import { PortalAuth, type PortalCredentials } from "./portal-auth.ts";
+import { createThumbnailer, type Thumbnailer } from "./thumbnail.ts";
 import { requestOrigin } from "./request-url.ts";
 import { readQueue } from "./queue-registry.ts";
 import { SECOND_PASSWORD_OPERATIONS, SecondPasswordSchema } from "../src/campaign/second-password.ts";
@@ -57,7 +58,22 @@ async function decode(value: any, form: FormData | undefined, db: SqliteStore, u
   return object;
 }
 
-export function createDataHandler(db: SqliteStore, testMode = false, auth?: PortalAuth) {
+/** Small JPEG preview, made on first request and kept on disk. Undefined when it cannot be made. */
+async function thumbnail(db: SqliteStore, id: string, make: Thumbnailer): Promise<Uint8Array | undefined> {
+  try {
+    const saved = db.readThumbnail(id); if (saved) return saved;
+    const asset = db.getAsset(id);
+    if (!asset || !String(asset.type).startsWith("image/")) return undefined;
+    const small = await make(id, asset.bytes as Uint8Array);
+    db.saveThumbnail(id, small);
+    return small;
+  } catch (error) {
+    console.warn(JSON.stringify({ time: new Date().toISOString(), level: "warn", message: "Không tạo được ảnh xem trước", asset: id, error: error instanceof Error ? error.message : "Unknown error" }));
+    return undefined;
+  }
+}
+
+export function createDataHandler(db: SqliteStore, testMode = false, auth?: PortalAuth, makeThumbnail?: Thumbnailer) {
   return async (request: Request): Promise<Response> => {
     const headers = { "Cache-Control": "no-store" };
     try {
@@ -73,12 +89,16 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
       if (url.pathname.startsWith("/api/assets/")) {
         if (auth && !auth.session(request, "admin") && !auth.session(request, "employee")) throw new StoreError("Hãy đăng nhập để xem thiệp.", 401);
         if (!["GET", "HEAD"].includes(request.method)) throw new StoreError("Chỉ nhận yêu cầu GET.", 405);
-        const id = url.pathname.slice("/api/assets/".length);
-        if (!/^[a-f0-9]{64}$/.test(id)) throw new StoreError("Không tìm thấy ảnh.", 404);
+        const [, id, small] = /^\/api\/assets\/([a-f0-9]{64})(\/thumbnail)?$/.exec(url.pathname) ?? [];
+        if (!id) throw new StoreError("Không tìm thấy ảnh.", 404);
+        if (small && makeThumbnail) {
+          const bytes = await thumbnail(db, id, makeThumbnail);
+          if (bytes) return new Response(request.method === "HEAD" ? null : new Uint8Array(bytes), { headers: { "Content-Type": "image/jpeg", "Content-Length": String(bytes.length), "Cache-Control": "private, max-age=86400, immutable", "X-Content-Type-Options": "nosniff" } });
+        }
         const file = db.assetFile(id), asset = file ?? db.getAsset(id);
         if (!asset) throw new StoreError("Không tìm thấy ảnh.", 404);
         const size = Number(asset.size);
-        const assetHeaders = new Headers({ "Content-Type": String(asset.type), "Cache-Control": "private, max-age=86400, immutable", "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff", "ETag": `"${id}"` });
+        const assetHeaders = new Headers({ "Content-Type": String(asset.type), "Cache-Control": small ? "no-store" : "private, max-age=86400, immutable", "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff", "ETag": `"${id}"` });
         const range = request.headers.get("range");
         let start = 0, end = size - 1, status = 200;
         if (range) {
@@ -141,11 +161,11 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
   };
 }
 
-export function dataProxy(path: string, testMode = false, credentials?: PortalCredentials, imageDir?: string): Plugin {
+export function dataProxy(path: string, testMode = false, credentials?: PortalCredentials, imageDir?: string, python?: string): Plugin {
   let database: SqliteStore | undefined;
-  const auth = credentials ? new PortalAuth(credentials) : undefined;
+  const auth = credentials ? new PortalAuth(credentials) : undefined, makeThumbnail = createThumbnailer(process.cwd(), python);
   const attach = (server: ViteDevServer | PreviewServer) => {
-    const getHandler = () => createDataHandler(database ??= new SqliteStore(path, { imageDir }), testMode, auth);
+    const getHandler = () => createDataHandler(database ??= new SqliteStore(path, { imageDir }), testMode, auth, makeThumbnail);
     server.httpServer?.once("close", () => { database?.close(); database = undefined; });
     server.middlewares.use(async (req, res, next) => {
       if (auth && req.url?.startsWith("/api/portrait/")) {
