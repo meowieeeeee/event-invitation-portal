@@ -6,7 +6,7 @@ NAS vẫn giữ vai trò HTTPS (DSM Reverse Proxy) — chỉ đổi đích sang 
 ```
 Trình duyệt ──https──> DSM Reverse Proxy (NAS) ──http:8080──> Laptop: event-invitation-portal
                                                                ├─ /app/data   ← ./docker-data   (SQLite, SSD)
-                                                               └─ /app/images ← ./docker-images (SSD)
+                                                               └─ /app/images ← ./data/images   (SSD)
 ```
 
 | | NAS | Laptop |
@@ -42,7 +42,7 @@ Dừng container trên NAS trước để SQLite nhất quán, rồi trên lapto
 ```sh
 docker compose -f compose.yaml -f compose.laptop.yaml down
 rsync -a <user>@<IP-NAS>:/volume4/Bigboy/docker/invitation-portal/docker-data/ ./docker-data/
-rsync -a <user>@<IP-NAS>:/volume4/Bigboy/docker/invitation-image/ ./docker-images/
+rsync -a <user>@<IP-NAS>:/volume4/Bigboy/docker/invitation-image/ ./data/images/
 bash scripts/laptop-setup.sh
 ```
 
@@ -57,5 +57,5 @@ bash scripts/laptop-setup.sh
 
 - BIOS (F2) → Power → **Battery Charge Configuration = Primarily AC Use** — tránh phồng pin khi cắm sạc 24/7.
 - Để laptop nơi thoáng, mở nắp hoặc kê cao khi tải nặng (tách nền dùng CPU 100%).
-- SSD 256 GB: mỗi khách ~5–15 MB ảnh → 1000 khách ≈ 15 GB. Kiểm tra: `df -h . && du -sh docker-images`.
+- SSD 256 GB: mỗi khách ~5–15 MB ảnh → 1000 khách ≈ 15 GB. Kiểm tra: `df -h . && du -sh data/images`.
 - Theo dõi: `docker stats event-invitation-portal`, log: `docker compose -f compose.yaml -f compose.laptop.yaml logs -f`.

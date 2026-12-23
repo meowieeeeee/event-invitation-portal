@@ -14,8 +14,8 @@ services:
       PORTRAIT_MAX_QUEUE: "150"
       PORTRAIT_MAX_WAIT_MS: "120000"
     volumes:
-      # Ghi đè mount ảnh của NAS: mặc định ./docker-images trên SSD laptop.
-      - ${IMAGE_DIR:-./docker-images}:/app/images
+      # Ghi đè mount ảnh của NAS: mặc định ./data/images trên SSD laptop.
+      - ${IMAGE_DIR:-./data/images}:/app/images
     # Tối đa RAM cho container, chừa ~4 GB cho OS để máy không bị treo.
     mem_limit: 28g
     memswap_limit: 28g

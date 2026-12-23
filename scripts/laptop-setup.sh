@@ -56,7 +56,7 @@ grep -q '^ADMIN_PASSWORD=Manulife1$' .env && warn "ADMIN_PASSWORD vẫn là mậ
 grep -q '^BFL_API_KEY=.\+' .env || warn "BFL_API_KEY trống — tạo chân dung AI sẽ lỗi."
 grep -q '^ADMIN_DELETE_PASSWORD=.\+' .env || warn "ADMIN_DELETE_PASSWORD trống — không import, không xóa được nhân viên trên dashboard."
 chmod 600 .env
-mkdir -p docker-data docker-images
+mkdir -p docker-data data/images
 
 # ---- 4. Firewall (nếu ufw đang bật) ----
 HOST_PORT="$(grep -E '^HOST_PORT=' .env | cut -d= -f2 || true)"; HOST_PORT="${HOST_PORT:-8080}"
