@@ -1,15 +1,18 @@
 import { loadImage, canvasBlob, cover } from "./image-utils";
 import type { SessionAI } from "./types";
 export { loadImage, canvasBlob, cover, download } from "./image-utils";
-export const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
-export async function validateImage(file: File): Promise<Blob> {
+const MB = 1024 * 1024;
+export const MAX_IMAGE_SIZE = 5 * MB;
+/** Guest portrait. Must stay below the 20 MB body limit of /api/portrait/analyze. */
+export const MAX_PORTRAIT_SIZE = 15 * MB;
+export async function validateImage(file: File, maxSize: number = MAX_IMAGE_SIZE): Promise<Blob> {
   if (
     !["image/jpeg", "image/png"].includes(file.type) ||
     !/\.(png|jpe?g)$/i.test(file.name)
   )
     throw new Error("Chỉ nhận ảnh JPG hoặc PNG.");
-  if (file.size > MAX_IMAGE_SIZE)
-    throw new Error("Ảnh vượt quá 5 MB. Hãy chọn ảnh nhỏ hơn.");
+  if (file.size > maxSize)
+    throw new Error(`Ảnh vượt quá ${maxSize / MB} MB. Hãy chọn ảnh nhỏ hơn.`);
   const image = await loadImage(file);
   if (
     !image.naturalWidth ||

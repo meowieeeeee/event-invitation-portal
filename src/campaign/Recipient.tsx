@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CampaignNotice, toNotice, type Notice } from "./CampaignNotice";
 import { ArrowDown, Download, Eye, LoaderCircle, LogOut, RefreshCw, SunMedium, UserRound } from "lucide-react";
-import { validateImage } from "../activate/images";
+import { MAX_PORTRAIT_SIZE, validateImage } from "../activate/images";
 import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
 import { ImagePreview } from "../activate/ImagePreview";
@@ -190,7 +190,7 @@ export default function Recipient() {
           <input type="file" aria-labelledby="campaign-photo-label" aria-describedby="campaign-photo-hint" accept="image/png,image/jpeg" disabled={busy || checkingImage} onChange={event => {
             const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
             const id = ++uploading.current; setCheckingImage(true); setError(undefined);
-            void validateImage(file).then(blob => { if (id === uploading.current) { setOriginal(blob); setFileName(file.name); } })
+            void validateImage(file, MAX_PORTRAIT_SIZE).then(blob => { if (id === uploading.current) { setOriginal(blob); setFileName(file.name); } })
               .catch(error => { if (id === uploading.current) setError(toNotice(error)); }).finally(() => { if (id === uploading.current) setCheckingImage(false); });
           }} />
           <span>{checkingImage ? "Đang kiểm tra…" : "Tải ảnh lên"}</span>

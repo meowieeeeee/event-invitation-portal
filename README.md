@@ -59,7 +59,7 @@ Excel cần hai cột `ma_nhan_vien`, `ho_ten`; hỗ trợ tiêu đề tiếng V
 
 Mã nhân viên dùng đăng nhập, độc lập với mã đại lý nhập trên form. Nhân viên chọn Đà Lạt/Hạ Long trên form nhận thư mời. Import lại không ghi đè ảnh/lượt/thông tin đã đăng ký.
 
-1. Nhân viên điền tên, tên đại lý, mã đại lý và upload JPG/PNG tối đa 5 MB, 40 megapixel.
+1. Nhân viên điền tên, tên đại lý, mã đại lý và upload JPG/PNG tối đa 15 MB, 40 megapixel.
 2. Server xác thực lượt tạo, tìm mặt và chuẩn bị ảnh tham chiếu. Ảnh không có mặt rõ hoặc có nhiều mặt bị từ chối.
 3. BFL tạo avatar mặc áo xanh theo một pose được chọn ngẫu nhiên: Stronger, Faster hoặc Better.
 4. Python tách nền, trình duyệt ghép avatar với background đúng địa điểm, tên/đại lý và KV thành PNG 1080×1920.
