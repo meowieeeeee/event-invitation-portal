@@ -1,3 +1,4 @@
+import { PORTRAIT_MATTE_VERSION } from "../src/activate/matte-version";
 import { bflMock } from "./helpers/bfl";
 import { readFile, readdir } from "node:fs/promises";
 import { test, expect } from "./fixtures";
@@ -148,14 +149,14 @@ test("Cập nhật bố cục thiệp cũ giữ nguyên nguồn, lượt, trạn
     expect(db.get("employees", person.id)).toEqual(employeeBefore);
     expect(storeService(db, "campaign/recompose", args).saved).toBe(false);
     // Repair an old matte on an already-current layout without regenerating AI or charging quota.
-    const repaired = storeService(db, "campaign/recompose", { ...args, version: after._version, portrait: replacement, matteVersion: 11 });
+    const repaired = storeService(db, "campaign/recompose", { ...args, version: after._version, portrait: replacement, matteVersion: PORTRAIT_MATTE_VERSION });
     expect(repaired.saved).toBe(true);
     const fixed = db.get("invitations", before.id);
     expect(fixed.portrait).toEqual(replacement); expect(fixed.issued.portrait).toEqual(replacement);
-    expect(fixed.portraitMatteVersion).toBe(11); expect(fixed.original).toEqual(old); expect(fixed.portraitSource).toEqual(old);
+    expect(fixed.portraitMatteVersion).toBe(PORTRAIT_MATTE_VERSION); expect(fixed.original).toEqual(old); expect(fixed.portraitSource).toEqual(old);
     expect(fixed.selection).toEqual(before.selection); expect(fixed.issued.issuedAt).toBe(before.issued.issuedAt);
     expect(db.get("employees", person.id)).toEqual(employeeBefore);
-    expect(storeService(db, "campaign/recompose", { ...args, version: fixed._version, portrait: replacement, matteVersion: 11 }).saved).toBe(false);
+    expect(storeService(db, "campaign/recompose", { ...args, version: fixed._version, portrait: replacement, matteVersion: PORTRAIT_MATTE_VERSION }).saved).toBe(false);
   } finally { db.close(); }
 });
 

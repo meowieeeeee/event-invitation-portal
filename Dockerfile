@@ -35,7 +35,7 @@ COPY --from=python /opt/venv /opt/venv
 COPY --from=python /app/.cutout-models .cutout-models
 COPY --from=build /app/dist dist
 COPY --from=build /app/dist-server dist-server
-COPY server/background_worker.py server/thumbnail.py server/
+COPY server/background_worker.py server/neutral_matte.py server/thumbnail.py server/
 COPY server/models server/models
 COPY docker docker
 RUN sed -i 's/\r$//' docker/entrypoint.sh && chmod 755 docker/entrypoint.sh \

@@ -1,14 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import { createPortraitHandler } from "../server/portrait-handler";
-import { MODELS } from "../src/activate/types";
+import { GENERATION_POSES, MODELS } from "../src/activate/types";
+import { eventPortraitPrompt } from "../src/campaign/generation";
 import { bflMock, bflSubmitted } from "./helpers/bfl";
 
 const credentials = { apiKey: "private-bfl-test-key" };
-async function validRequest(model: string = MODELS.flux31Fast) {
+async function validRequest(model: string = MODELS.flux31Fast, prompt = "private identity prompt") {
   const image = new Blob([await readFile("public/demo/portrait-2.png")], { type: "image/png" });
   const form = new FormData();
-  form.set("model", model); form.set("seed", "51028399"); form.set("prompt", "private identity prompt");
+  form.set("model", model); form.set("seed", "51028399"); form.set("prompt", prompt);
   for (let i = 0; i < 4; i++) form.set(`input_image_${i}`, image, `${i}.png`);
   return new Request("http://local.test/api/portrait/generate", { method: "POST", body: form });
 }
@@ -85,4 +86,32 @@ test("Giới hạn thời gian polling và phân biệt lỗi mạng", async () 
   const network = createPortraitHandler(async () => { throw new TypeError("private", { cause: { code: "ECONNRESET" } }); }, credentials);
   const response = await network(await validRequest());
   expect(response.status).toBe(502); expect((await response.json()).networkCode).toBe("ECONNRESET");
+});
+
+
+for (const pose of GENERATION_POSES) test(`Prompt ${pose} qua FormData được chấp nhận sau chuẩn hóa xuống dòng`, async () => {
+  const image = await readFile("public/demo/portrait-2.png");
+  const prompt = eventPortraitPrompt(pose);
+  const handle = createPortraitHandler(bflMock(image, async (_url, init) => {
+    expect(JSON.parse(init!.body as string).prompt).toBe(prompt);
+    return bflSubmitted();
+  }), credentials);
+  const response = await handle(await validRequest(MODELS.flux31Fast, prompt));
+  expect(response.status).toBe(200);
+});
+
+test("Giới hạn 4.000 ký tự áp dụng sau chuẩn hóa CRLF, không bỏ kiểm tra prompt quá dài", async () => {
+  const image = await readFile("public/demo/portrait-2.png");
+  const prompt = "a\n".repeat(2_000);
+  let calls = 0;
+  const handle = createPortraitHandler(bflMock(image, async (_url, init) => {
+    calls++;
+    expect(JSON.parse(init!.body as string).prompt).toBe(prompt);
+    return bflSubmitted();
+  }), credentials);
+  expect((await handle(await validRequest(MODELS.flux31Fast, prompt))).status).toBe(200);
+  const response = await handle(await validRequest(MODELS.flux31Fast, prompt + "a"));
+  expect(response.status).toBe(400);
+  expect((await response.json()).code).toBe("PORTRAIT_PROMPT_TOO_LONG");
+  expect(calls).toBe(1);
 });

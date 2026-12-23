@@ -31,7 +31,7 @@ test("API tách nền kiểm tra ảnh và origin; lỗi local không đổi th�
   expect((await handle(request("POST", "image/png", new Uint8Array(21 * 1024 * 1024)))).status).toBe(413);
   expect(calls).toBe(0);
   const valid = await handle(request("POST", "image/png", png));
-  expect(valid.status).toBe(200); expect(valid.headers.get("X-Portrait-Matte")).toBe("u2netp-v11");
+  expect(valid.status).toBe(200); expect(valid.headers.get("X-Portrait-Matte")).toBe("u2netp-v13");
   expect(Buffer.from(await valid.arrayBuffer())).toEqual(png);
   const failed = await createCutoutHandler(async () => { throw new CutoutError("Thiếu model local."); })(request("POST", "image/png", png));
   expect(failed.status).toBe(503); expect(await failed.json()).toMatchObject({ code: "PORTRAIT_CUTOUT_FAILED", error: "Thiếu model local." });

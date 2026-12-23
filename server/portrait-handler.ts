@@ -112,15 +112,17 @@ export function createPortraitHandler(
       )
         return json("Yêu cầu chứa trường ngoài cấu hình tạo chân dung.", 400);
       const model = form.get("model") ?? MODELS.flux31Fast,
-        prompt = form.get("prompt"),
+        rawPrompt = form.get("prompt"),
         seed = form.get("seed");
-      if (
-        model !== MODELS.flux31Fast ||
-        typeof prompt !== "string" ||
-        !prompt.trim() ||
-        prompt.length > 4000
-      )
-        return json("Model hoặc câu lệnh tạo chân dung chưa hợp lệ.", 400);
+      if (model !== MODELS.flux31Fast)
+        return json("Model tạo chân dung chưa hợp lệ. Hãy tải lại trang.", 400, { code: "INVALID_PORTRAIT_MODEL" });
+      if (typeof rawPrompt !== "string" || !rawPrompt.trim())
+        return json("Câu lệnh tạo chân dung không được để trống.", 400, { code: "INVALID_PORTRAIT_PROMPT" });
+      // Multipart serialisation changes LF to CRLF. Count the same canonical
+      // text that the client built, then send it unchanged to the provider.
+      const prompt = rawPrompt.replace(/\r\n?/g, "\n");
+      if (prompt.length > 4000)
+        return json("Câu lệnh tạo chân dung vượt giới hạn 4.000 ký tự.", 400, { code: "PORTRAIT_PROMPT_TOO_LONG" });
       if (
         seed !== null &&
         (typeof seed !== "string" ||

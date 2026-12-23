@@ -58,6 +58,8 @@ def cutout(raw, session):
     coverage[solid] = 255
     rgba[:, :, 3] = coverage
     rgba[coverage == 0, :3] = 0
+    from neutral_matte import refine_neutral_hair
+    rgba = refine_neutral_hair(source, rgba, lambda: face_bounds(raw)["face"])
     result = Image.fromarray(rgba)
     output = io.BytesIO()
     result.save(output, format="PNG")

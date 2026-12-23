@@ -21,7 +21,7 @@ import { fetchWithBusyRetry } from "../campaign/busy-retry";
 /** Server queue wait (PORTRAIT_MAX_WAIT_MS 120 s) + upstream budget (170 s), under the 300 s reverse-proxy timeout. */
 const GENERATE_TIMEOUT_MS = 295_000;
 
-export const PORTRAIT_PROMPT_VERSION = 10;
+export const PORTRAIT_PROMPT_VERSION = 12;
 
 const outfitPrompt: Record<Outfit, string> = {
   suit: "a tailored two-piece business suit over a plain shirt, with realistic fabric and a comfortable fit",
@@ -61,6 +61,7 @@ export function buildPortraitPrompt(selection: Selection) {
     parseInt(hex.slice(5, 7), 16) * 0.0722, 0) / Math.max(1, selection.palette.length) < 115;
   return [
     "Create a welcoming corporate-event portrait of the SAME person. Image 1 is the identity reference. Identity fidelity is the highest priority: retain face shape, eyes, nose, mouth, age, complexion, hair, glasses and facial hair; preserve the reference expression.",
+    "Preserve the hairstyle, hair colour, hairline, fine strands and all hair accessories visible in image 1, including bows, ribbons, scrunchies, clips and headbands. Keep each accessory's original shape, colour, size and placement; do not remove or replace it.",
     `${posePrompt[selection.pose]}. A confident corporate-event gesture.`,
     "Render human hands with five anatomical digits each: four fingers and one opposable thumb. Use natural finger lengths, joint creases, rounded knuckles and a continuous wrist-to-forearm connection. Curled fingers are naturally occluded inside a fist; preserve their anatomy without forcing all fingertips into view.",
     GENERATION_POSES.includes(selection.pose as GenerationPose) ? `Input image 2 is ONLY a close-up hand-anatomy reference. Input image 3 is ONLY a photographic pose and hand-anatomy reference for ${poseGuide[selection.pose as GenerationPose]}. They show the SAME hand: reconstruct its finger bases, folds, thumb placement and wrist accurately. Replace any hand gesture in image 1 with this pose. Adapt hand skin tone and age to image 1, clothing to the brief, and rendering to the selected style.` : "",

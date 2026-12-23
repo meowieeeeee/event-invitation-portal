@@ -103,7 +103,7 @@ test("Mọi concept gửi trang phục và tư thế phù hợp, tách phong cá
     expect(prompt).toContain("SOLID NEUTRAL GRAY #B8B8B8");
     expect(prompt).toContain("face fully visible");
     expect(prompt).toContain("Giáp trắng xanh");
-    expect(selection.conceptVersion).toBe(10);
+    expect(selection.conceptVersion).toBe(12);
     expect(selection.pose).toBe("stronger");
     expect(selection.conceptDescription).toHaveLength(400);
     if (selection.concept !== "business") expect(selection.outfit).toBe(selection.concept);
