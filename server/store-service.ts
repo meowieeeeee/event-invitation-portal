@@ -19,7 +19,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
   const put = (store: StoreName, value: any, key?: string) => db.put(store, value, key);
   const employee = (id: string): Employee => {
     const person = get("employees", id);
-    return person?.eventId === CAMPAIGN.id ? person : fail("Hãy nhập lại mã nhân viên.", 404);
+    return person?.eventId === CAMPAIGN.id ? person : fail("Hãy nhập lại mã đại lý.", 404);
   };
   const registration = (person: Employee, value: any): Employee => {
     // Imported profile data is authoritative and locked: the form may only fill a field the import left empty.

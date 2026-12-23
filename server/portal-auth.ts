@@ -74,7 +74,7 @@ export class PortalAuth {
       if (this.failures.size < 2000 || failure) this.failures.set(key, { count: (failure?.count ?? 0) + 1, until: failure?.until ?? Date.now() + 60_000 });
       // Agency code not on the list: tell the agent directly, whatever password was typed.
       if (role === "employee" && !employee) throw new StoreError(NOT_QUALIFIED_MESSAGE, 403, NOT_QUALIFIED_CODE);
-      throw new StoreError(role === "admin" ? "Tài khoản hoặc mật khẩu chưa đúng." : "Mã nhân viên hoặc mật khẩu chưa đúng.", 401);
+      throw new StoreError(role === "admin" ? "Tài khoản hoặc mật khẩu chưa đúng." : "Mã đại lý hoặc mật khẩu chưa đúng.", 401);
     }
     this.failures.delete(key);
     for (const [token, session] of this.sessions) if (session.expires <= Date.now()) this.sessions.delete(token);

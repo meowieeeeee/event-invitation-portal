@@ -149,7 +149,7 @@ export default function Recipient() {
         .catch(error => setError(toNotice(error))).finally(() => { signing.current = false; setSigningIn(false); });
     }}>
       <div className="campaign-form-panel"><h2>Đăng nhập nhận thư mời</h2>
-        <label className="campaign-field"><span>Mã nhân viên</span><input name="username" autoComplete="username" placeholder="Nhập mã nhân viên" value={username} onChange={event => setUsername(event.target.value)} required maxLength={64} disabled={signingIn} /></label>
+        <label className="campaign-field"><span>Mã đại lý</span><input name="username" autoComplete="username" placeholder="Nhập mã đại lý" value={username} onChange={event => setUsername(event.target.value)} required maxLength={64} disabled={signingIn} /></label>
         <label className="campaign-field"><span>Mật khẩu</span><input name="password" type="password" autoComplete="current-password" placeholder="Nhập mật khẩu" value={password} onChange={event => setPassword(event.target.value)} required maxLength={128} disabled={signingIn} /></label>
         {error && <CampaignNotice notice={error} />}
       </div><button className="campaign-submit" disabled={signingIn}>{signingIn ? "Đang đăng nhập…" : "Đăng nhập"}</button>
@@ -181,7 +181,7 @@ export default function Recipient() {
       <div className="campaign-form-panel">
         {/* Profile fields come from the imported list and are locked; only a field missing from the list stays editable. */}
         <label className="campaign-field"><span>Tên của bạn</span><input value={name} readOnly aria-readonly="true" title="Thông tin từ danh sách đăng ký" /></label>
-        <label className="campaign-field"><span>Mã số đại lý</span><input value={agencyCode} readOnly aria-readonly="true" title="Mã nhân viên dùng làm mã số đại lý" /></label>
+        <label className="campaign-field"><span>Mã số đại lý</span><input value={agencyCode} readOnly aria-readonly="true" title="Mã đại lý bạn dùng để đăng nhập" /></label>
         {locked.location && location
           ? <label className="campaign-field"><span>Địa điểm</span><input value={LOCATIONS[location].label} readOnly aria-readonly="true" title="Địa điểm bạn được mời tham dự" /></label>
           : <LocationPicker value={location} onChange={setLocation} disabled={busy} />}

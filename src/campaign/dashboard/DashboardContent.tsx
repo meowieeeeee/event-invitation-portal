@@ -53,7 +53,7 @@ export function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }
         <QueueStatusPanel />
         <section className="dashboard-import" aria-labelledby="import-heading">
           <h2 id="import-heading">Thêm nhân viên từ Excel</h2>
-          <p>Cần có mã nhân viên và họ tên. Nếu file có thêm đại lý hoặc địa điểm, khách sẽ không sửa được các ô đó trên form.</p>
+          <p>Cần có mã đại lý và họ tên. Nếu file có thêm đại lý hoặc địa điểm, khách sẽ không sửa được các ô đó trên form.</p>
           <p>Mã đã có được giữ nguyên thông tin, ảnh và lượt tạo.</p>
           <div className="dashboard-import-actions">
             <label className={`dashboard-primary dashboard-file ${busy || !data ? "is-disabled" : ""}`}><Upload size={17} aria-hidden="true" />Chọn file Excel<input type="file" aria-label="Chọn file Excel" accept=".xlsx" disabled={busy || !data} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) readFile(file); }} /></label>

@@ -14,6 +14,7 @@ services:
       NODE_ENV: production
       PORT: "8080"
       TRUST_PROXY: "1"             # đứng sau DSM Reverse Proxy (https)
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://thumoi.agencykickoff.online}
       EVENT_PORTAL_TEST_MODE: "0"
       EVENT_PORTAL_DB_PATH: /app/data/event-portal.sqlite
       EVENT_PORTAL_IMAGE_DIR: /app/images

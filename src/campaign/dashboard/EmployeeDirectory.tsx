@@ -32,7 +32,7 @@ export function EmployeeDirectory({ loaded, total, visible, defaultLimit, filter
       <div className="dashboard-limit"><span id="default-limit-label">Số ảnh tối đa mỗi người</span><LimitStepper labelledBy="default-limit-label" value={defaultLimit} min={1} disabled={!loaded} onChange={onDefaultLimit} /></div>
     </div>
     <div className="dashboard-filters">
-      <label className="dashboard-search"><Search size={18} aria-hidden="true" /><input aria-label="Tìm nhân viên" placeholder="Tìm tên, mã nhân viên, đại lý" value={filters.query} onChange={event => onFilter({ query: event.target.value })} /></label>
+      <label className="dashboard-search"><Search size={18} aria-hidden="true" /><input aria-label="Tìm nhân viên" placeholder="Tìm tên, mã đại lý, đại lý" value={filters.query} onChange={event => onFilter({ query: event.target.value })} /></label>
       <select aria-label="Lọc địa điểm" value={filters.location} onChange={event => onFilter({ location: event.target.value as LocationFilter })}><option value="all">Tất cả địa điểm</option><option value="dalat">Đà Lạt</option><option value="halong">Hạ Long</option><option value="none">Chưa có địa điểm</option></select>
       <select aria-label="Lọc trạng thái" value={filters.status} onChange={event => onFilter({ status: event.target.value as StatusFilter })}><option value="all">Tất cả trạng thái</option><option value="received">Đã nhận thư mời</option><option value="unreceived">Chưa nhận thư mời</option><option value="ready">Có ảnh, chưa nhận</option><option value="new">Chưa tạo ảnh</option></select>
     </div>

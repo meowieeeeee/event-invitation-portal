@@ -9,6 +9,9 @@ import { envNumber } from "./server/concurrency.ts";
 export default defineConfig(({ mode }) => {
   // Đọc .env.local ở phía server (không có tiền tố VITE_ nên không lọt vào bản build).
   const env = loadEnv(mode, process.cwd(), "");
+  // Domain public: dùng cho allowedHosts và kiểm tra Origin (server/request-url.ts đọc process.env).
+  const publicOrigin = new URL(env.PUBLIC_ORIGIN?.trim() || "https://thumoi.agencykickoff.online");
+  process.env.PUBLIC_ORIGIN = publicOrigin.origin;
   const credentials = {
     account: env.CLOUDFLARE_ACCOUNT_ID?.trim() || undefined,
     token: env.CLOUDFLARE_API_TOKEN?.trim() || undefined,
@@ -26,7 +29,7 @@ export default defineConfig(({ mode }) => {
   };
   return {
     plugins: [react(), dataProxy(resolve(process.cwd(), env.EVENT_PORTAL_DB_PATH || "data/event-portal.sqlite"), env.EVENT_PORTAL_TEST_MODE === "1", { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD, secondPassword: env.ADMIN_DELETE_PASSWORD }, env.EVENT_PORTAL_IMAGE_DIR?.trim() ? resolve(process.cwd(), env.EVENT_PORTAL_IMAGE_DIR.trim()) : undefined), cutoutProxy(process.cwd(), env.CUTOUT_PYTHON, cutout), portraitProxy({ apiKey: env.BFL_API_KEY?.trim() || undefined }, portrait), logoProxy(credentials)],
-    server: { fs: { deny: [".env", ".env.*", "*.{crt,pem,key,p12,pfx,cer,der}", ".npmrc", ".yarnrc.yml", "**/.git/**", "**/data/**", "**/.venv-cutout/**", "**/.cutout-models/**"] } },
+    server: { allowedHosts: [publicOrigin.hostname], fs: { deny: [".env", ".env.*", "*.{crt,pem,key,p12,pfx,cer,der}", ".npmrc", ".yarnrc.yml", "**/.git/**", "**/data/**", "**/.venv-cutout/**", "**/.cutout-models/**"] } },
     // Prebundle the lazy LED dependencies before a tab opens mid-session.
     optimizeDeps: { include: ["gsap", "@gsap/react"] },
     build: { chunkSizeWarningLimit: 1000 },

@@ -19,7 +19,7 @@ export function subscribeEmployees(refresh: () => void) {
 }
 export function normalizeCode(value: string) { return value.normalize("NFKC").trim().toLocaleUpperCase("vi"); }
 export function validateEmployeeRow(code: string, name: string) {
-  if (!code) return "Thiếu mã nhân viên";
+  if (!code) return "Thiếu mã đại lý";
   if (!/^[\p{L}\p{N}_.-]{1,64}$/u.test(code)) return "Mã tối đa 64 ký tự, gồm chữ, số, dấu chấm, gạch ngang hoặc gạch dưới";
   if (!name || name.length > 160) return "Họ tên cần có từ 1 đến 160 ký tự";
   return "";

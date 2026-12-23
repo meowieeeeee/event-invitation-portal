@@ -33,7 +33,7 @@ async function importSample(page: Page) {
 }
 async function employee(page: Page, code: string) {
   await page.goto("/");
-  await page.getByLabel("Mã nhân viên", { exact: true }).fill(code);
+  await page.getByLabel("Mã đại lý", { exact: true }).fill(code);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(code);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.getByLabel("Tên của bạn", { exact: true })).toBeVisible();
@@ -88,9 +88,9 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
       await route.fulfill({ contentType: "image/png", body: await readFile("public/nhan-thu-moi/avatar.png") });
     });
     await guest.goto("/");
-    await expect(guest.getByLabel("Mã nhân viên", { exact: true })).toBeVisible();
+    await expect(guest.getByLabel("Mã đại lý", { exact: true })).toBeVisible();
     await capture(guest, "recipient-login");
-    await guest.getByLabel("Mã nhân viên", { exact: true }).fill(code);
+    await guest.getByLabel("Mã đại lý", { exact: true }).fill(code);
     await guest.getByLabel("Mật khẩu", { exact: true }).fill(code);
     await guest.getByRole("button", { name: "Đăng nhập", exact: true }).click();
     await expect(guest.getByLabel("Tên của bạn", { exact: true })).toBeVisible();
