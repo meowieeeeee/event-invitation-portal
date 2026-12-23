@@ -22,6 +22,23 @@ export async function validateImage(file: File, maxSize: number = MAX_IMAGE_SIZE
     throw new Error("Ảnh không hợp lệ hoặc vượt 40 megapixel.");
   return file;
 }
+const COMPACT_ABOVE = 1.5 * MB, COMPACT_SIDE = 2560;
+/** Large phone photos are re-encoded once in the browser: the photo is uploaded several times per
+ * invitation, and slow uplinks timed out. Face detection uses 800 px and the identity crop 511 px. */
+export async function compactPhoto(photo: Blob): Promise<Blob> {
+  if (photo.size <= COMPACT_ABOVE) return photo;
+  const image = await loadImage(photo), scale = Math.min(1, COMPACT_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d");
+  if (!context) return photo;
+  context.fillStyle = "#ffffff"; context.fillRect(0, 0, canvas.width, canvas.height); // JPEG has no alpha.
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const compact = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.88));
+  return compact && compact.size < photo.size ? compact : photo;
+}
 export async function identityImage(blob: Blob) {
   const img = await loadImage(blob),
     scale = Math.min(1, 511 / Math.max(img.naturalWidth, img.naturalHeight));

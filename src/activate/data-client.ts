@@ -29,15 +29,18 @@ async function hydrate(value: any): Promise<any> {
   if (Array.isArray(value)) return Promise.all(value.map(hydrate));
   return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key,item]) => [key, await hydrate(item)])));
 }
-export async function rawDataCall<T = any>(operation: string, args: unknown = {}): Promise<T> {
+export async function rawDataCall<T = any>(operation: string, args: unknown = {}, timeoutMs = 120_000): Promise<T> {
   const form = new FormData(), uploads = new Map<Blob,string>();
   const json = JSON.stringify(encode(args, form, uploads));
   if (uploads.size) form.set("json", json);
   let response: Response;
   try {
     response = await fetch(`/api/data/${operation}`, { method: "POST", body: uploads.size ? form : json,
-      headers: uploads.size ? undefined : { "Content-Type": "application/json" }, signal: AbortSignal.timeout(120_000) });
-  } catch { throw new Error("Không kết nối được máy chủ dữ liệu. Kiểm tra ứng dụng đang chạy rồi thử lại."); }
+      headers: uploads.size ? undefined : { "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("Mạng quá chậm nên chưa gửi xong dữ liệu. Hãy đổi Wi-Fi hoặc 4G rồi thử lại.");
+    throw new Error("Không kết nối được máy chủ dữ liệu. Kiểm tra ứng dụng đang chạy rồi thử lại.");
+  }
   const result = await response.json().catch(() => undefined);
   if (!response.ok || !result || !("value" in result)) throw new Error(result?.error ?? "Máy chủ chưa đọc được dữ liệu SQLite.");
   return result.value === null ? undefined : hydrate(result.value);
