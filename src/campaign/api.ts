@@ -1,7 +1,7 @@
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
 import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import type { EventLocation } from "./locations";
-import { rawDataCall, recordCall } from "../activate/data-client";
+import { rawDataCall, recordCall, retryConnection } from "../activate/data-client";
 import { toCard, toThumbnail, type FinishedInvitation, type InvitationCard, type InvitationThumbnail } from "./saved-card";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
 import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
@@ -92,6 +92,6 @@ export const portal = {
   reserve: (employeeId: string, requestId: string, registration: { name: string; agencyName: string; agencyCode: string; location?: EventLocation }) => rawDataCall<{ attempt: GenerationAttempt; reused: boolean; employee: Employee }>("attempts/reserve", { employeeId, requestId, registration }),
   renew: (id: string) => rawDataCall("attempts/renew", { id }),
   fail: (id: string, error: string) => rawDataCall("attempts/fail", { id, error }),
-  /** Uploads every image of the card; stays below the reverse proxy's 300 s limit. */
-  complete: (id: string, invitation: FinishedInvitation) => rawDataCall("attempts/complete", { id, invitation }, 280_000),
+  /** Safe to repeat: a second upload of a finished attempt changes nothing. Uploads every image of the card; stays below the reverse proxy's 300 s limit. */
+  complete: (id: string, invitation: FinishedInvitation) => retryConnection(() => rawDataCall("attempts/complete", { id, invitation }, 280_000)),
 };

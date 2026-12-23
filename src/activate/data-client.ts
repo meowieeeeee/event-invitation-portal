@@ -1,4 +1,17 @@
 export type Asset = { $asset: string; type: string; size: number };
+/** The request got no answer from our server, so an operation that is safe to repeat may be sent again. */
+export class ConnectionError extends Error {}
+/** Repeats `work` after a lost connection. Only for operations the server accepts twice. */
+export async function retryConnection<T>(work: () => Promise<T>, delaysMs: readonly number[] = [2_000, 5_000]): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await work(); }
+    catch (error) {
+      const delay = delaysMs[attempt];
+      if (!(error instanceof ConnectionError || error instanceof TypeError) || delay === undefined) throw error;
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+}
 const blobAssets = new WeakMap<Blob, Asset>();
 const assetCache = new Map<string, Promise<Blob>>();
 
@@ -49,9 +62,10 @@ export async function recordCall(operation: string, args: unknown = {}, timeoutM
       headers: uploads.size ? undefined : { "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("Mạng quá chậm nên chưa gửi xong dữ liệu. Hãy đổi Wi-Fi hoặc 4G rồi thử lại.");
-    throw new Error("Không kết nối được máy chủ dữ liệu. Kiểm tra ứng dụng đang chạy rồi thử lại.");
+    throw new ConnectionError("Không kết nối được máy chủ dữ liệu. Kiểm tra ứng dụng đang chạy rồi thử lại.");
   }
   const result = await response.json().catch(() => undefined);
+  if (!result && response.status >= 500) throw new ConnectionError("Không kết nối được máy chủ dữ liệu. Hãy thử lại."); // Answered by a proxy, not by us.
   if (!response.ok || !result || !("value" in result)) throw new Error(result?.error ?? "Máy chủ chưa đọc được dữ liệu SQLite.");
   return result.value === null ? undefined : result.value;
 }

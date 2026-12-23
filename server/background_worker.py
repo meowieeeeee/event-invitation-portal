@@ -13,6 +13,10 @@ os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 os.environ.setdefault("NUMBA_NUM_THREADS", "2")
 
+# Many phones write JPEGs with an extra embedded picture (gain map, depth, preview); Pillow calls them MPO.
+# Browsers show them as ordinary JPEGs, and frame 0 is the photo itself.
+PHOTO_FORMATS = ("PNG", "JPEG", "MPO")
+
 def load_session(prepare=False):
     import onnxruntime as ort
     ort.disable_telemetry_events()
@@ -28,7 +32,7 @@ def cutout(raw, session):
     from rembg import remove
     Image.MAX_IMAGE_PIXELS = 40_000_000
     with Image.open(io.BytesIO(raw)) as opened:
-        if opened.format not in ("PNG", "JPEG") or opened.width * opened.height > 40_000_000:
+        if opened.format not in PHOTO_FORMATS or opened.width * opened.height > 40_000_000:
             raise ValueError("INVALID_IMAGE")
         image = ImageOps.exif_transpose(opened).convert("RGBA")
     image.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
@@ -88,7 +92,7 @@ def face_bounds(raw):
     import numpy as np
     import cv2
     with Image.open(io.BytesIO(raw)) as opened:
-        if opened.format not in ("PNG", "JPEG") or opened.width * opened.height > 40_000_000:
+        if opened.format not in PHOTO_FORMATS or opened.width * opened.height > 40_000_000:
             raise ValueError("INVALID_IMAGE")
         image = ImageOps.exif_transpose(opened).convert("RGB")
     image.thumbnail((800, 800), Image.Resampling.LANCZOS)
@@ -120,6 +124,8 @@ if __name__ == "__main__":
         face_detector()
         print("U²-Net-P CPU model ready.")
         sys.exit(0)
+    from PIL import ImageFile
+    ImageFile.LOAD_TRUNCATED_IMAGES = True  # A photo missing its last bytes still opens in the browser.
     session = None
     for line in sys.stdin:
         request_id = None

@@ -1,4 +1,5 @@
 import { canvasBlob, loadImage } from "../activate/image-utils";
+import { retryConnection } from "../activate/data-client";
 import { fetchWithBusyRetry, type QueueWatcher } from "./busy-retry";
 
 export type FaceBounds = { x: number; y: number; width: number; height: number };
@@ -6,7 +7,7 @@ const cache = new WeakMap<Blob, Promise<{ face: FaceBounds | null; count: number
 export function analyzeFace(image: Blob, queue: QueueWatcher = {}) {
   let job = cache.get(image);
   if (!job) {
-    job = fetchWithBusyRetry(() => fetch("/api/portrait/analyze", { method: "POST", headers: { "Content-Type": image.type || "image/png" }, body: image, signal: AbortSignal.timeout(120_000) }), queue).then(async response => {
+    job = fetchWithBusyRetry(() => retryConnection(() => fetch("/api/portrait/analyze", { method: "POST", headers: { "Content-Type": image.type || "image/png" }, body: image, signal: AbortSignal.timeout(120_000) })), queue).then(async response => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Chưa kiểm tra được khuôn mặt. Hãy thử lại.");
       return result as { face: FaceBounds | null; count: number };
