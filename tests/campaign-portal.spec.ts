@@ -152,7 +152,7 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     await (await download).saveAs(`${captures}/invitation-${location}-card.png`);
     await guest.getByRole("button", { name: /^Xem ảnh lớn:/ }).first().click();
     await expect(guest.getByRole("button", { name: "Đóng ảnh", exact: true })).toBeFocused(); await guest.keyboard.press("Escape");
-    await guest.reload(); await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
+    await guest.reload(); await guest.getByRole("button", { name: "Xem thư mời đã nhận", exact: true }).click(); await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
     expect(calls).toBe(1);
     const row = page.locator(".campaign-employee-table tbody tr").filter({ hasText: code });
     await expect(row).toContainText("Đã nhận", { timeout: 15_000 }); await expect(row).toContainText("HCMC");
@@ -185,7 +185,7 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
       expect(chosen.generated).toBe(2); expect(chosen.selectedId).toBe(saved.person.selectedId); expect(chosen.receivedAt).toBe(latest.receivedAt);
       const firstDownload = guest.waitForEvent("download"); await guest.getByRole("button", { name: "Tải thư mời", exact: true }).click();
       expect(createHash("sha256").update(await readFile((await (await firstDownload).path())!)).digest("hex")).toBe(saved.card);
-      await guest.reload(); await expect(guest.getByRole("button", { name: "Chọn ảnh 1", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await guest.reload(); await guest.getByRole("button", { name: "Xem thư mời đã nhận", exact: true }).click(); await expect(guest.getByRole("button", { name: "Chọn ảnh 1", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(guest.locator(".recipient-strip .recipient-thumb")).toHaveCount(2); expect(calls).toBe(2);
       await guest.setViewportSize({ width: 320, height: 844 }); await capture(guest, "recipient-gallery-320");
       await guest.setViewportSize({ width: 1440, height: 1000 }); await capture(guest, "recipient-gallery-desktop");
@@ -373,7 +373,7 @@ for (const oldVersion of [1, 2]) test(`Mở thiệp v${oldVersion} tự cập nh
     const saved = await rawDataCall("invitations/get", { id: attempt.invitationId });
     return { employee: await portal.employee(person.id), issuedAt: saved.issued.issuedAt };
   }, oldVersion);
-  await page.reload(); await expect(page.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
+  await page.reload(); await page.getByRole("button", { name: "Xem thư mời đã nhận", exact: true }).click(); await expect(page.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
   const after = await page.evaluate(async () => {
     const { portal } = await import("/src/campaign/api.ts"), { rawDataCall } = await import("/src/activate/data-client.ts");
     const person = (await portal.session()).employee!, image = await rawDataCall("invitations/get", { id: person.selectedId! });
@@ -383,4 +383,29 @@ for (const oldVersion of [1, 2]) test(`Mở thiệp v${oldVersion} tự cập nh
   });
   expect(after.version).toBe(CAMPAIGN_COMPOSITION_VERSION); expect(after.dimensions).toEqual([1080,1920]); expect(after.employee).toEqual(before.employee);
   expect(after.issuedAt).toBe(before.issuedAt); expect(after.preview).toBe(after.download); expect(after.source).toBe(after.sample); expect(aiCalls).toBe(0);
+});
+
+test("Đăng nhập lại vào thẳng form: chỉ tải thư mời đã nhận khi khách bấm xem", async ({ page }) => {
+  await admin(page); await importSample(page); await employee(page, "ML001");
+  await expect(page.getByRole("button", { name: "Xem thư mời đã nhận", exact: true })).toHaveCount(0);
+  await page.evaluate(async () => {
+    const { portal } = await import("/src/campaign/api.ts"), { CAMPAIGN } = await import("/src/activate/types.ts");
+    const { CAMPAIGN_COMPOSITION_VERSION: version } = await import("/src/campaign/layout.ts"), { PORTRAIT_MATTE_VERSION } = await import("/src/activate/design.ts");
+    const person = (await portal.session()).employee!, image = await (await fetch("/nhan-thu-moi/avatar.png")).blob();
+    const { attempt, employee: saved } = await portal.reserve(person.id, crypto.randomUUID(), { name: person.name, agencyName: "HCMC", agencyCode: person.code, location: "dalat" });
+    await portal.complete(attempt.id, { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: crypto.randomUUID(), name: saved.registeredName!, agency: saved.agencyName ?? "", campaign: { location: saved.location!, agencyCode: saved.agencyCode!, version }, original: image, portraitSource: image, portrait: image, portraitMatteVersion: PORTRAIT_MATTE_VERSION, preview: image, background: image, sourceVersion: 1, portraitVersion: 1, revision: 1, layoutVersion: 1, selection: { style: "photo", bodyStyle: "balanced", concept: "business", outfit: "custom", pose: "stronger", seed: 1 }, rsvp: "pending", createdAt: Date.now(), updatedAt: Date.now() } as any);
+  });
+  const view = page.getByRole("button", { name: "Xem thư mời đã nhận", exact: true }), download = page.getByRole("button", { name: "Tải thư mời", exact: true });
+  await expect(view).toBeVisible(); await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
+  await expect(page.getByLabel("Mã đại lý", { exact: true })).toBeVisible(); await page.reload();
+  const loads: string[] = []; page.on("request", request => { if (/\/api\/(assets\/|data\/invitations\/get|data\/employees\/images)/.test(request.url())) loads.push(request.url()); });
+  await page.getByLabel("Mã đại lý", { exact: true }).fill("ML001"); await page.getByLabel("Mật khẩu", { exact: true }).fill("ML001");
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(view).toBeVisible();
+  await page.waitForTimeout(6_000); // Longer than one 5 s refresh.
+  await expect(download).toHaveCount(0); await expect(page.getByLabel("Tên của bạn", { exact: true })).toBeVisible();
+  expect(loads).toEqual([]);
+  await view.click(); await expect(download).toBeVisible(); expect(loads.length).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Chọn ảnh 1", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const file = page.waitForEvent("download"); await download.click(); expect((await file).suggestedFilename()).toBe("thu-moi-ML001.png");
 });

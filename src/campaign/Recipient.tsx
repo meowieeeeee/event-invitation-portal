@@ -50,7 +50,7 @@ export default function Recipient() {
   const [original, setOriginal] = useState<Blob>(), [fileName, setFileName] = useState("");
   const [card, setCard] = useState<EmployeeInvitation>(), [showResult, setShowResult] = useState(false);
   const [busy, setBusy] = useState(false), [checkingImage, setCheckingImage] = useState(false);
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState(false), [opening, setOpening] = useState(false);
   const [error, setError] = useState<Notice>(), [status, setStatus] = useState("");
   /** Set while the server reports the image queue as full; drives the waiting timer. */
   const [queuedSince, setQueuedSince] = useState<number>();
@@ -75,16 +75,31 @@ export default function Recipient() {
         const current = await portal.employee(id);
         if (!mounted || !current) return;
         setEmployee(current);
-        if (current.selectedId && current.selectedId !== card?.id) {
+        // Signing in never downloads the received card; only an open result screen follows the selection.
+        if (showResult && current.selectedId && current.selectedId !== card?.id) {
           const image = await portal.invitation(current.selectedId);
-          if (mounted && image) { setCard(image); setOriginal(image.original); setShowResult(true); }
+          if (mounted && image) { setCard(image); setOriginal(image.original); }
         }
       } catch (error) { if (mounted) setError(toNotice(error)); }
       finally { reading = false; }
     }
     void refresh(); const timer = window.setInterval(() => void refresh(), 5000);
     return () => { mounted = false; window.clearInterval(timer); };
-  }, [employee?.id, busy, card?.id]);
+  }, [employee?.id, busy, card?.id, showResult]);
+  /** Loads the received card on demand, when the guest asks to see it. */
+  async function openReceived() {
+    if (opening) return;
+    setError(undefined);
+    if (card && (busy || card.id === employee?.selectedId)) { setShowResult(true); return; }
+    if (!employee?.selectedId) return;
+    setOpening(true);
+    try {
+      const image = await portal.invitation(employee.selectedId);
+      if (!image) throw new Error("Không tìm thấy thư mời đã nhận. Hãy thử lại.");
+      if (active.current) { setCard(image); setOriginal(chosen => chosen ?? image.original); setShowResult(true); }
+    } catch (error) { if (active.current) setError(toNotice(error)); }
+    finally { if (active.current) setOpening(false); }
+  }
   async function logout() {
     try {
       await portal.logout("employee"); setEmployee(undefined); setCard(undefined); setShowResult(false); setOriginal(undefined);
@@ -207,9 +222,9 @@ export default function Recipient() {
         {error && <CampaignNotice notice={error} />}
         {employee.pending > 0 && !busy && <CampaignNotice busy notice={{ tone: "info", text: "Ảnh đang được tạo ở phiên khác. Hãy chờ hoàn tất." }} />}
       </div>
-      <button className="campaign-submit" disabled={busy || checkingImage || !original || !location || remaining <= 0}>{busy ? <><LoaderCircle size={18} className="spin" />Đang tạo thư mời…</> : "Nhận thư mời"}</button>
+      <button className="campaign-submit" disabled={busy || opening || checkingImage || !original || !location || remaining <= 0}>{busy ? <><LoaderCircle size={18} className="spin" />Đang tạo thư mời…</> : "Nhận thư mời"}</button>
       {queuedSince !== undefined ? <QueueWaitNotice since={queuedSince} /> : status && <CampaignNotice busy className="campaign-notice-progress" notice={{ tone: "info", text: status }} />}
     </form>
-    <div className="campaign-account-actions">{card && <button type="button" className="is-view" onClick={() => setShowResult(true)}>Xem thư mời đã nhận</button>}<button type="button" className="is-logout" disabled={busy} onClick={() => void logout()}>Đăng xuất</button></div>
+    <div className="campaign-account-actions">{(card || employee.selectedId) && <button type="button" className="is-view" disabled={opening || (busy && !card)} onClick={() => void openReceived()}>{opening ? <><LoaderCircle size={18} className="spin" />Đang mở…</> : "Xem thư mời đã nhận"}</button>}<button type="button" className="is-logout" disabled={busy || opening} onClick={() => void logout()}>Đăng xuất</button></div>
   </CampaignFrame>;
 }
