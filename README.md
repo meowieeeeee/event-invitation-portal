@@ -97,6 +97,8 @@ npm run reset:data -- --yes
 npm run dev -- --port 5173 --strictPort
 ```
 
+Trên dashboard, nút **Xóa toàn bộ dữ liệu** (cần mật khẩu cấp 2) xóa mọi nhân viên, thư mời, ảnh, lượt tạo và lịch sử import, giữ cài đặt sự kiện. Lệnh reset xóa cả cài đặt.
+
 Lệnh reset đọc `EVENT_PORTAL_DB_PATH` từ môi trường hoặc `.env.local`; xóa toàn bộ nhân viên, ảnh, lượt tạo, cấu hình, import và lịch sử migration; giữ schema, checkpoint WAL và VACUUM để thu hồi dung lượng. Đây là thao tác xóa dữ liệu. Đăng nhập lại và import Excel sau khi reset. Lệnh không đụng tới env, asset, thư viện/model hoặc IndexedDB cũ trong trình duyệt.
 
 Để dọn các file tái tạo được, không xóa SQLite:

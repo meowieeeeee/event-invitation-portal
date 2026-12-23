@@ -90,6 +90,7 @@ export class SqliteStore {
     return this.get(store, id);
   }
   delete(store: StoreName, id: string) { this.db.prepare("DELETE FROM records WHERE store=? AND id=?").run(store, id); }
+  clear(store: StoreName) { this.db.prepare("DELETE FROM records WHERE store=?").run(store); }
   count(store: StoreName) { return Number(this.db.prepare("SELECT count(*) AS n FROM records WHERE store=?").get(store)?.n ?? 0); }
   asset(bytes: Uint8Array, type: string): AssetRef {
     const id = createHash("sha256").update(type).update(bytes).digest("hex");
@@ -115,6 +116,7 @@ export class SqliteStore {
       if (path && this.imageDir) this.discarded.push(join(this.imageDir, String(path)));
     }
   }
+  assetIds(): string[] { return this.db.prepare("SELECT id FROM assets").all().map(row => String(row.id)); }
   /** Metadata only: does not read the image. */
   assetInfo(id: string): { type: string; size: number } | undefined {
     const row = this.db.prepare("SELECT type,size FROM assets WHERE id=?").get(id);

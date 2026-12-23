@@ -162,6 +162,14 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         db.removeUnusedAssets(ids);
         return { id: person.id, code: person.code, name: person.name, images: images.length };
       }
+      // Same check as above. Event settings and the migration log stay: without the log, an old browser could upload its data again.
+      case "employees/clear": {
+        const result = { employees: db.count("employees"), images: db.count("invitations") };
+        for (const store of ["employees", "attempts", "invitations", "imports", "archive"] as const) db.clear(store);
+        for (const id of ["led-current", "led-ack"]) db.delete("settings", id); // Point at removed cards.
+        db.removeUnusedAssets(db.assetIds());
+        return result;
+      }
       case "employees/images": return db.all("invitations", "AND employee_id=? ORDER BY created_at", [args.employeeId]);
       case "employees/select": {
         const person = employee(args.employeeId), image = get("invitations", args.invitationId);

@@ -101,6 +101,10 @@ export class PortalAuth {
   revokeEmployee(employeeId: string) {
     for (const [token, session] of this.sessions) if (session.employeeId === employeeId) this.sessions.delete(token);
   }
+  /** Signs every guest out, after all employees are removed. Admin sessions stay. */
+  revokeAllEmployees() {
+    for (const [token, session] of this.sessions) if (session.role === "employee") this.sessions.delete(token);
+  }
   authorize(request: Request, operation: string, db: SqliteStore, args?: any) {
     if (operation === "status" || operation === "configuration/get") return;
     if (this.session(request, "admin")) return;

@@ -105,3 +105,45 @@ test("Dashboard: nút xóa đứng sau Xem chi tiết; import và xóa đều h�
   await expect(page.getByText(/^Đã xóa .*\(ML005\)\.$/)).toBeVisible();
   await page.reload(); await expect(rows).toHaveCount(4);
 });
+test("Xóa toàn bộ: cần admin và mật khẩu cấp 2; xóa hồ sơ, ảnh, import, phiên khách; giữ cài đặt", async () => {
+  const { db, call, login, first, second, files, close } = create();
+  try {
+    const clear = (cookie: string, password?: string) => call("/api/data/employees/clear", { password }, cookie);
+    const kept = db.asset(new Uint8Array([7, 7]), "image/png"), shared = db.asset(new Uint8Array([9, 9, 9]), "image/png");
+    addImage(db, first.id, "card-a", 1, shared); addImage(db, second.id, "card-b", 2, shared);
+    db.put("settings", { revision: "r1", settings: { invitationBackground: kept } }, "event-config"); storeService(db, "settings/generation-limit", { limit: 4 });
+    const guest = await login("employee", "A1"), admin = await login("admin", "manulife");
+    expect((await clear("", "level-2")).status).toBe(401); expect((await clear(guest, "level-2")).status).toBe(403);
+    expect((await clear(admin)).status).toBe(400); expect((await clear(admin, "Manulife1")).status).toBe(403);
+    expect(db.count("employees")).toBe(2); expect(files()).toBe(4);
+    const response = await clear(admin, "level-2");
+    expect(response.status).toBe(200); expect((await response.json()).value).toEqual({ employees: 2, images: 2 });
+    for (const store of ["employees", "attempts", "invitations", "imports"] as const) expect(db.count(store)).toBe(0);
+    expect(files()).toBe(1); expect(db.assetFile(kept.$asset)).toBeTruthy(); expect(db.get("settings", "event-config")).toBeTruthy();
+    expect((await call("/api/data/employees/get", { id: first.id }, guest)).status).toBe(401);
+    const dashboard = await call("/api/data/employees/dashboard", {}, admin); expect(dashboard.status).toBe(200);
+    expect((await dashboard.json()).value).toMatchObject({ employees: [], imports: [], generationLimit: 4 });
+    expect(storeService(db, "employees/import", { rows: [{ code: "A1", name: "Người A" }] }).inserted).toBe(1);
+  } finally { close(); }
+});
+test("Dashboard: nút xóa toàn bộ dữ liệu hỏi mật khẩu cấp 2, sau đó import lại được", async ({ page }) => {
+  await page.goto("/dashboard");
+  await page.getByLabel("Tài khoản", { exact: true }).fill("manulife"); await page.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  const open = page.getByRole("button", { name: "Xóa toàn bộ dữ liệu", exact: true }), rows = page.locator(".campaign-employee-table tbody tr"), dialog = page.getByRole("dialog");
+  await expect(open).toBeDisabled();
+  const importSample = async () => {
+    await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles("docs/templates/mau-nhan-vien.xlsx");
+    await page.getByLabel("Mật khẩu cấp 2", { exact: true }).fill("test-level-2"); await page.getByRole("button", { name: "Import 5 nhân viên", exact: true }).click(); await expect(rows).toHaveCount(5);
+  };
+  await importSample(); await open.click();
+  const password = dialog.getByLabel("Mật khẩu cấp 2"), confirm = dialog.getByRole("button", { name: "Xóa toàn bộ", exact: true });
+  await expect(dialog).toContainText("5 nhân viên"); await expect(password).toBeFocused(); await expect(confirm).toBeDisabled();
+  await dialog.getByRole("button", { name: "Hủy", exact: true }).click(); await expect(dialog).toHaveCount(0); await expect(rows).toHaveCount(5);
+  await open.click(); await password.fill("Manulife1"); await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("chưa đúng"); await expect(rows).toHaveCount(5);
+  await password.fill("test-level-2"); await confirm.click();
+  await expect(dialog).toHaveCount(0); await expect(rows).toHaveCount(0); await expect(page.getByText("Đã xóa toàn bộ dữ liệu: 5 nhân viên và 0 ảnh.", { exact: true })).toBeVisible();
+  await page.reload(); await expect(page.getByRole("heading", { name: "Danh sách đang trống" })).toBeVisible(); await expect(open).toBeDisabled();
+  await importSample();
+});

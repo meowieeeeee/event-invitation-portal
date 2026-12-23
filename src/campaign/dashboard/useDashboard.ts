@@ -50,6 +50,14 @@ export function useDashboard() {
     if (alive.current) setData(value => value && { ...value, employees: value.employees.filter(item => item.id !== person.id) });
     void refresh();
   }
+  /** Returns what was removed. Errors go to the caller. */
+  async function clearData(password: string) {
+    const cleared = await portal.clearData(password);
+    epoch.current++; // Ignore a poll that started before the deletion.
+    if (alive.current) setData(value => value && { ...value, employees: [], attempts: [], imports: [], legacyArchives: 0 });
+    void refresh();
+    return cleared;
+  }
 
-  return { data, busy, error: error || loadError, refresh, action, setDefaultLimit, setEmployeeLimit, deleteEmployee };
+  return { data, busy, error: error || loadError, refresh, action, setDefaultLimit, setEmployeeLimit, deleteEmployee, clearData };
 }

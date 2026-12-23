@@ -8,6 +8,7 @@ import { requestOrigin } from "./request-url.ts";
 import { readQueue } from "./queue-registry.ts";
 import { SECOND_PASSWORD_OPERATIONS, SecondPasswordSchema } from "../src/campaign/second-password.ts";
 import { DeleteEmployeeSchema, type DeletedEmployee } from "../src/campaign/delete-employee.ts";
+import type { ClearedData } from "../src/campaign/clear-data.ts";
 import type { QueueStatus } from "../src/campaign/queue-status.ts";
 
 /** Live queue counters + reserved attempts in SQLite; read-only, admin only. */
@@ -123,6 +124,12 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
         auth?.revokeEmployee(deleted.id);
         console.log(JSON.stringify({ time: new Date().toISOString(), level: "info", message: "Đã xóa nhân viên", employeeId: deleted.id, code: deleted.code, images: deleted.images }));
         return Response.json({ value: deleted }, { headers });
+      }
+      if (operation === "employees/clear") {
+        const cleared: ClearedData = storeService(db, operation);
+        auth?.revokeAllEmployees();
+        console.log(JSON.stringify({ time: new Date().toISOString(), level: "info", message: "Đã xóa toàn bộ dữ liệu", ...cleared }));
+        return Response.json({ value: cleared }, { headers });
       }
       const value = storeService(db, operation, args, testMode);
       return Response.json({ value: value ?? null }, { headers });

@@ -5,6 +5,7 @@ import { rawDataCall } from "../activate/data-client";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
 import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
 import { QueueStatusSchema, type QueueStatus } from "./queue-status";
+import type { ClearedData } from "./clear-data";
 import type { DeletedEmployee, DeleteEmployeeRequest } from "./delete-employee";
 import { z } from "zod";
 
@@ -67,6 +68,8 @@ export const portal = {
   /** `null` returns the employee to the event default. */
   setEmployeeLimit: (employeeId: string, limit: number | null) => rawDataCall<Employee>("employees/limit", { employeeId, limit }),
   deleteEmployee: (request: DeleteEmployeeRequest) => rawDataCall<DeletedEmployee>("employees/delete", request),
+  /** Removes every employee, card, image and import. Event settings stay. */
+  clearData: (password: string) => rawDataCall<ClearedData>("employees/clear", { password }),
   import: (rows: ImportRow[], filename: string, password: string) => rawDataCall<EmployeeImport>("employees/import", { rows, filename, password }),
   employee: async (id: string) => (await rawDataCall<{ employee: Employee }>("employees/snapshot", { id })).employee,
   invitation,
