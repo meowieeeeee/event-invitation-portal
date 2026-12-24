@@ -82,6 +82,25 @@ def face_detector():
         _face_detector = cv2.FaceDetectorYN.create(str(model), "", (320, 320), .9, .3, 1000)
     return _face_detector
 
+def identity_png(raw, face):
+    """Head crop for the AI, readable at its 511 px input limit. Excludes the guest's arms and
+    clothing so they cannot compete with the pose guide."""
+    from PIL import Image, ImageOps
+    with Image.open(io.BytesIO(raw)) as opened:
+        image = ImageOps.exif_transpose(opened).convert("RGBA")
+    w, h = image.size
+    left, top = max(0., (face["x"] - face["width"] * .4) * w), max(0., (face["y"] - face["height"] * .55) * h)
+    right = min(float(w), (face["x"] + face["width"] * 1.4) * w)
+    bottom = min(float(h), (face["y"] + face["height"] * 1.35) * h)
+    scale = 511 / max(right - left, bottom - top)
+    size = (max(1, round((right - left) * scale)), max(1, round((bottom - top) * scale)))
+    crop = image.resize(size, Image.Resampling.BICUBIC, box=(left, top, right, bottom))
+    flat = Image.new("RGB", size, "#b8b8b8")
+    flat.paste(crop, mask=crop.getchannel("A"))
+    output = io.BytesIO()
+    flat.save(output, format="PNG")
+    return output.getvalue()
+
 def face_bounds(raw):
     """Local YuNet face + five-landmark detection, not identity recognition.
 
@@ -143,7 +162,10 @@ if __name__ == "__main__":
                 raise ValueError("INVALID_IMAGE")
             started = time.perf_counter()
             if request.get("analyze"):
-                response = {"id": request_id, **face_bounds(raw), "elapsedMs": round((time.perf_counter() - started) * 1000)}
+                found = face_bounds(raw)
+                if request.get("identity") and found["face"]:
+                    found["identity"] = base64.b64encode(identity_png(raw, found["face"])).decode("ascii")
+                response = {"id": request_id, **found, "elapsedMs": round((time.perf_counter() - started) * 1000)}
                 print(json.dumps(response), flush=True)
                 continue
             if session is None:

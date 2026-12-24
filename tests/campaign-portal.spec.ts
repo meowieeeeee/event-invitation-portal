@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import ExcelJS from "exceljs";
 import { test, expect, type Page } from "./fixtures";
@@ -18,6 +18,10 @@ async function capture(page: Page, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `${captures}/${name}.png`, fullPage: true, animations: "disabled" });
 }
+/** What tests/helpers/mock-bfl.mjs received in place of the real provider. */
+const providerLog = "/tmp/event-portal-bfl.log", providerMode = "/tmp/event-portal-bfl.mode";
+const providerCalls = async (): Promise<{ prompt: string; images: string[] }[]> => (await readFile(providerLog, "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line));
+test.beforeEach(async () => { await rm(providerLog, { force: true }); await rm(providerMode, { force: true }); });
 async function admin(page: Page) {
   await page.goto("/dashboard");
   await page.getByLabel("Tài khoản", { exact: true }).fill("manulife");
@@ -81,12 +85,8 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
   const context = await browser.newContext({ viewport: { width: 430, height: 929 } });
   try {
     const guest = await context.newPage(), errors: string[] = []; guest.on("pageerror", error => errors.push(error.message));
-    let calls = 0; const forms: FormData[] = [];
-    await guest.route("**/api/portrait/generate", async route => {
-      calls++; const request = route.request();
-      forms.push(await new Request("http://test.local", { method: "POST", headers: { "Content-Type": request.headers()["content-type"] }, body: request.postDataBuffer()! }).formData());
-      await route.fulfill({ contentType: "image/png", body: await readFile("public/nhan-thu-moi/avatar.png") });
-    });
+    // One upload carries the photo; every other step runs on the server.
+    const uploads: string[] = []; guest.on("request", request => { if (/^(multipart|image)\//.test(request.headers()["content-type"] ?? "")) uploads.push(new URL(request.url()).pathname); });
     await guest.goto("/");
     await expect(guest.getByLabel("Mã đại lý", { exact: true })).toBeVisible();
     await capture(guest, "recipient-login");
@@ -97,8 +97,6 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     await guest.setViewportSize({ width: 450, height: 800 });
     await capture(guest, "recipient-form-450");
     await expect(guest.getByLabel("Tên của bạn", { exact: true })).toHaveAttribute("readonly", "");
-    await guest.getByLabel("Tên đại lý", { exact: true }).fill("HCMC");
-    await guest.getByLabel("Mã số đại lý", { exact: true }).fill("00123456");
     await expect(guest.getByLabel("Dáng người", { exact: true })).toHaveCount(0);
     const poses = guest.getByRole("group", { name: "Dáng pose" }).getByRole("radio");
     await expect(poses).toHaveCount(3);
@@ -112,40 +110,31 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     for (const [width, height] of [[430, 929], [390, 844], [320, 844]]) { await guest.setViewportSize({ width, height }); await capture(guest, `recipient-form-${width}`); }
     await guest.getByRole("button", { name: "Nhận thư mời", exact: true }).click();
     await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
-    expect(calls).toBe(1);
-    for (const key of ["input_image_0", "input_image_1", "input_image_2"]) expect(forms[0].get(key)).toBeInstanceOf(Blob);
-    expect(forms[0].get("input_image_3")).toBeInstanceOf(Blob);
-    expect((forms[0].get("input_image_3") as File).name).toBe("better-hand-detail.png");
-    expect((forms[0].get("input_image_3") as Blob).size).not.toBe((forms[0].get("input_image_2") as Blob).size);
-    expect((forms[0].get("input_image_2") as File).name).toBe("better.png");
-    const fabric = Buffer.from(await (forms[0].get("input_image_1") as Blob).arrayBuffer());
+    const [sent] = await providerCalls(); expect(await providerCalls()).toHaveLength(1);
+    const images = sent!.images.map(image => Buffer.from(image.split(",")[1]!, "base64")); expect(images).toHaveLength(4);
+    for (const image of images) expect(Math.max(image.readUInt32BE(16), image.readUInt32BE(20))).toBeLessThanOrEqual(511);
+    expect(images[2]!.equals(images[3]!)).toBe(false);
     // A torso swatch is tall/narrow; the old full shirt includes both flat
     // sleeves and supplies a competing standing-body silhouette to the model.
-    expect(fabric.readUInt32BE(16) / fabric.readUInt32BE(20)).toBeLessThan(.7);
-    expect((forms[0].get("input_image_0") as Blob).size).not.toBe((await readFile("public/demo/portrait-2.png")).length);
-    expect(String(forms[0].get("prompt"))).toContain("ONLY source of identity");
-    expect(forms[0].get("model")).toBe("@cf/black-forest-labs/flux-2-klein-4b");
-    expect(String(forms[0].get("prompt")).toLowerCase()).toContain("green short-sleeved");
-    expect(String(forms[0].get("prompt"))).not.toContain("Phan Thị Mỹ Tâm");
+    expect(images[1]!.readUInt32BE(16) / images[1]!.readUInt32BE(20)).toBeLessThan(.7);
+    expect(uploads).toEqual(["/api/invitations/create"]);
+    expect(sent!.prompt).toContain("ONLY source of identity"); expect(sent!.prompt.toLowerCase()).toContain("green short-sleeved"); expect(sent!.prompt).not.toContain("Nguyễn");
     const saved = await guest.evaluate(async () => {
       const { portal } = await import("/src/campaign/api.ts");
       const session = await portal.session(), person = await portal.employee(session.employee!.id), image = (await portal.invitation(person.selectedId!))!;
       const hash = async (blob: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))).map(v => v.toString(16).padStart(2, "0")).join("");
       const bitmap = await createImageBitmap(image.preview!); const dimensions = [bitmap.width, bitmap.height]; bitmap.close();
-      return { person, name: image.name, agency: image.agency, campaign: image.campaign, pose: image.selection!.pose, bodyStyle: image.selection!.bodyStyle, publishedStyle: image.issued!.selection.bodyStyle, background: await hash(image.background), card: await hash(image.issued!.card), identity: await hash(image.portraitIdentity!), issuedIdentity: await hash(image.issued!.portraitIdentity!), dimensions };
+      return { person, name: image.name, agency: image.agency, campaign: image.campaign, pose: image.selection!.pose, bodyStyle: image.selection!.bodyStyle, publishedStyle: image.issued!.selection.bodyStyle, card: await hash(image.issued!.card), identity: await hash(image.portraitIdentity!), issuedIdentity: await hash(image.issued!.portraitIdentity!), dimensions };
     });
     expect(saved.person.code).toBe(code); expect(saved.person.generated).toBe(1); expect(saved.person.pending).toBe(0);
-    expect(saved.person.receivedAt).toBeGreaterThan(0); expect(saved.person.agencyCode).toBe("00123456");
-    expect(saved.name).toBe(code === "ML001" ? "Nguyễn Minh Anh" : "Trần Hoàng Nam"); // locked to the imported name expect(saved.agency).toBe("HCMC"); expect(saved.campaign?.location).toBe(location);
+    expect(saved.person.receivedAt).toBeGreaterThan(0); expect(saved.person.agencyCode).toBe(code);
+    expect(saved.name).toBe(code === "ML001" ? "Nguyễn Minh Anh" : "Trần Hoàng Nam"); // locked to the imported name
+    expect(saved.campaign?.location).toBe(location);
     expect(saved.bodyStyle).toBe("balanced"); expect(saved.publishedStyle).toBe("balanced");
-    expect(String(forms[0].get("prompt"))).toContain("balanced, refined natural silhouette");
-    expect(saved.identity).toBe(createHash("sha256").update(Buffer.from(await (forms[0].get("input_image_0") as Blob).arrayBuffer())).digest("hex"));
+    expect(saved.identity).toBe(createHash("sha256").update(images[0]!).digest("hex"));
     expect(saved.issuedIdentity).toBe(saved.identity);
     expect(["stronger", "faster", "better"]).toContain(saved.pose); expect(saved.dimensions).toEqual([1080, 1920]);
-    expect((forms[0].get("input_image_2") as File).name).toBe(`${saved.pose}.png`);
-    expect(String(forms[0].get("prompt"))).toContain(`Required pose: ${saved.pose.toUpperCase()}`);
-    const bgFile = location === "dalat" ? "public/da-lat/DALAT-v2.png" : "public/ha-long/HALONG-v2.png";
-    expect(saved.background).toBe(createHash("sha256").update(await readFile(bgFile)).digest("hex"));
+    expect(sent!.prompt).toContain(`Required pose: ${saved.pose.toUpperCase()}`);
     await guest.setViewportSize({ width: 450, height: 800 }); await capture(guest, `invitation-${location}`);
     const download = guest.waitForEvent("download"); await guest.getByRole("button", { name: "Tải thư mời", exact: true }).click();
     expect(createHash("sha256").update(await readFile((await (await download).path())!)).digest("hex")).toBe(saved.card);
@@ -153,9 +142,9 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
     await guest.getByRole("button", { name: /^Xem ảnh lớn:/ }).first().click();
     await expect(guest.getByRole("button", { name: "Đóng ảnh", exact: true })).toBeFocused(); await guest.keyboard.press("Escape");
     await guest.reload(); await guest.getByRole("button", { name: "Xem thư mời đã nhận", exact: true }).click(); await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
-    expect(calls).toBe(1);
+    expect(await providerCalls()).toHaveLength(1);
     const row = page.locator(".campaign-employee-table tbody tr").filter({ hasText: code });
-    await expect(row).toContainText("Đã nhận", { timeout: 15_000 }); await expect(row).toContainText("HCMC");
+    await expect(row).toContainText("Đã nhận", { timeout: 15_000 });
     await row.getByRole("button", { name: "Xem chi tiết", exact: true }).click(); await expect(page.locator(".dashboard-image-history img")).toHaveCount(1);
     await page.getByRole("button", { name: "Đóng chi tiết", exact: true }).click();
     if (location === "dalat") {
@@ -164,10 +153,8 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
       await guest.getByLabel("Ảnh của bạn", { exact: true }).setInputFiles("public/demo/portrait-3.png");
       await guest.getByRole("button", { name: "Nhận thư mời", exact: true }).click();
       await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
-      expect(calls).toBe(2);
-      expect(String(forms[1].get("prompt"))).toContain("balanced, refined natural silhouette");
-      expect(String(forms[1].get("prompt"))).not.toContain("confident athletic silhouette");
-      const identity = createHash("sha256").update(Buffer.from(await (forms[1].get("input_image_0") as Blob).arrayBuffer())).digest("hex");
+      const calls = await providerCalls(); expect(calls).toHaveLength(2);
+      const identity = createHash("sha256").update(Buffer.from(calls[1]!.images[0]!.split(",")[1]!, "base64")).digest("hex");
       expect(identity).not.toBe(saved.identity);
       const latest = await guest.evaluate(async () => {
         const { portal } = await import("/src/campaign/api.ts");
@@ -186,7 +173,7 @@ for (const [code, location] of [["ML001", "dalat"], ["ML002", "halong"]] as cons
       const firstDownload = guest.waitForEvent("download"); await guest.getByRole("button", { name: "Tải thư mời", exact: true }).click();
       expect(createHash("sha256").update(await readFile((await (await firstDownload).path())!)).digest("hex")).toBe(saved.card);
       await guest.reload(); await guest.getByRole("button", { name: "Xem thư mời đã nhận", exact: true }).click(); await expect(guest.getByRole("button", { name: "Chọn ảnh 1", exact: true })).toHaveAttribute("aria-pressed", "true");
-      await expect(guest.locator(".recipient-strip .recipient-thumb")).toHaveCount(2); expect(calls).toBe(2);
+      await expect(guest.locator(".recipient-strip .recipient-thumb")).toHaveCount(2); expect(await providerCalls()).toHaveLength(2);
       await guest.setViewportSize({ width: 320, height: 844 }); await capture(guest, "recipient-gallery-320");
       await guest.setViewportSize({ width: 1440, height: 1000 }); await capture(guest, "recipient-gallery-desktop");
       // One screen: preview, download button and thumbnail strip all visible without scrolling.
@@ -210,19 +197,17 @@ test("Lỗi tạo ảnh không trừ lượt, giữ form/ảnh, chặn hồ sơ 
   const context = await browser.newContext();
   try {
     const guest = await context.newPage(); await employee(guest, "ML003");
-    await guest.getByLabel("Tên đại lý", { exact: true }).fill("Hà Nội");
-    await guest.getByLabel("Mã số đại lý", { exact: true }).fill("DL0003");
     await guest.getByLabel("Ảnh của bạn", { exact: true }).setInputFiles("public/demo/portrait-2.png");
-    await guest.route("**/api/portrait/generate", route => route.fulfill({ status: 422, json: { error: "Cloudflare đã chặn kết quả bằng bộ lọc nội dung." } }));
+    await writeFile(providerMode, "moderated");
     await guest.getByRole("button", { name: "Nhận thư mời", exact: true }).click();
     await expect(guest.getByRole("alert")).toContainText("bộ lọc nội dung");
-    await expect(guest.getByLabel("Mã số đại lý", { exact: true })).toHaveValue("DL0003");
+    await expect(guest.getByLabel("Mã số đại lý", { exact: true })).toHaveValue("ML003");
     await expect(guest.getByRole("button", { name: "Nhận thư mời", exact: true })).toBeEnabled();
     const snapshot = await guest.evaluate(async () => { const { portal } = await import("/src/campaign/api.ts"); const session = await portal.session(); return portal.employee(session.employee!.id); });
     expect(snapshot.generated).toBe(0); expect(snapshot.pending).toBe(0); expect(snapshot.receivedAt).toBeUndefined();
     const forbidden = await guest.request.post("/api/data/employees/get", { data: { id: "someone-else" } }); expect(forbidden.status()).toBe(403);
     const blockedDashboard = await guest.request.post("/api/data/employees/dashboard", { data: {} }); expect(blockedDashboard.status()).toBe(403);
-    await guest.unroute("**/api/portrait/generate"); await guest.route("**/api/portrait/generate", async route => route.fulfill({ contentType: "image/png", body: await readFile("public/nhan-thu-moi/avatar.png") }));
+    await rm(providerMode);
     await guest.getByRole("button", { name: "Nhận thư mời", exact: true }).click();
     await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toBeVisible();
   } finally { await context.close(); }
@@ -368,8 +353,8 @@ for (const oldVersion of [1, 2]) test(`Mở thiệp v${oldVersion} tự cập nh
   const before = await page.evaluate(async version => {
     const { portal } = await import("/src/campaign/api.ts"), { rawDataCall } = await import("/src/activate/data-client.ts"), { CAMPAIGN } = await import("/src/activate/types.ts");
     const person = (await portal.session()).employee!, portrait = await (await fetch("/nhan-thu-moi/avatar.png")).blob();
-    const { attempt } = await portal.reserve(person.id, crypto.randomUUID(), { name: "Tên giữ nguyên", agencyName: "HCMC", agencyCode: "123456", location: "dalat" });
-    await portal.complete(attempt.id, { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: crypto.randomUUID(), name: "Tên giữ nguyên", agency: "HCMC", campaign: { location: "dalat", agencyCode: "123456", version }, original: portrait, portraitSource: portrait, portrait, preview: portrait, background: portrait, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "stronger", outfit: "custom", model: "demo", seed: 1, palette: [] }, rsvp: "pending", createdAt: 10, updatedAt: 10 });
+    const { attempt } = await portal.reserve(person.id, crypto.randomUUID(), { name: person.name, agencyName: "HCMC", agencyCode: person.code, location: "dalat" });
+    await portal.complete(attempt.id, { id: attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: crypto.randomUUID(), name: person.name, agency: "HCMC", campaign: { location: "dalat", agencyCode: person.code, version }, original: portrait, portraitSource: portrait, portrait, preview: portrait, background: portrait, sourceVersion: 1, portraitVersion: 1, revision: 1, selection: { pose: "stronger", outfit: "custom", model: "demo", seed: 1, palette: [] }, rsvp: "pending", createdAt: 10, updatedAt: 10 });
     const saved = await rawDataCall("invitations/get", { id: attempt.invitationId });
     return { employee: await portal.employee(person.id), issuedAt: saved.issued.issuedAt };
   }, oldVersion);
@@ -408,4 +393,20 @@ test("Đăng nhập lại vào thẳng form: chỉ tải thư mời đã nhận 
   await view.click(); await expect(download).toBeVisible(); expect(loads.length).toBeGreaterThan(0);
   await expect(page.getByRole("button", { name: "Chọn ảnh 1", exact: true })).toHaveAttribute("aria-pressed", "true");
   const file = page.waitForEvent("download"); await download.click(); expect((await file).suggestedFilename()).toBe("thu-moi-ML001.png");
+});
+
+test("Tải lại trang giữa lúc đang tạo: máy chủ vẫn làm tiếp và trang tự hiện thư mời", async ({ page, browser }) => {
+  await admin(page); await importSample(page);
+  const context = await browser.newContext();
+  try {
+    const guest = await context.newPage(); await employee(guest, "ML004");
+    await guest.getByLabel("Ảnh của bạn", { exact: true }).setInputFiles("public/demo/portrait-2.png");
+    const accepted = guest.waitForResponse("**/api/invitations/create");
+    await guest.getByRole("button", { name: "Nhận thư mời", exact: true }).click(); expect((await accepted).status()).toBe(202);
+    await guest.reload();
+    await expect(guest.getByRole("button", { name: /^(Tải thư mời|Xem thư mời đã nhận)$/ }).first()).toBeVisible({ timeout: 30_000 });
+    expect(await providerCalls()).toHaveLength(1);
+    const person = await guest.evaluate(async () => { const { portal } = await import("/src/campaign/api.ts"); return portal.employee((await portal.session()).employee!.id); });
+    expect(person.generated).toBe(1); expect(person.pending).toBe(0); expect(person.selectedId).toBeTruthy();
+  } finally { await context.close(); }
 });

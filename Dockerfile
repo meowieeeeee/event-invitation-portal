@@ -35,6 +35,8 @@ COPY --from=python /opt/venv /opt/venv
 COPY --from=python /app/.cutout-models .cutout-models
 COPY --from=build /app/dist dist
 COPY --from=build /app/dist-server dist-server
+# Skia canvas (native module) that draws the invitation cards; everything else is bundled.
+COPY --from=build /app/node_modules/@napi-rs node_modules/@napi-rs
 COPY server/background_worker.py server/neutral_matte.py server/thumbnail.py server/
 COPY server/models server/models
 COPY docker docker

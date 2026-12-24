@@ -7,6 +7,8 @@ export class CutoutError extends Error {
   constructor(message: string, public status = 503) { super(message); }
 }
 export type FaceBounds = { x: number; y: number; width: number; height: number };
+/** `face`: where the face is. `identity`: also returns the head crop sent to the AI, as PNG bytes. */
+export type CutoutMode = "cutout" | "face" | "identity";
 export type Cutout = { bytes: Uint8Array; elapsedMs: number; face?: FaceBounds | null; count?: number };
 export class CutoutWorker {
   private child?: ChildProcessWithoutNullStreams;
@@ -27,8 +29,8 @@ export class CutoutWorker {
   }
 
   /** One persistent Python process handles one image at a time; extra jobs wait in its tail. */
-  run(bytes: Uint8Array, analyze = false): Promise<Cutout> {
-    return this.enqueue(() => this.execute(bytes, analyze));
+  run(bytes: Uint8Array, mode: CutoutMode = "cutout"): Promise<Cutout> {
+    return this.enqueue(() => this.execute(bytes, mode));
   }
   private enqueue(work: () => Promise<Cutout>): Promise<Cutout> {
     this.load++;
@@ -36,14 +38,14 @@ export class CutoutWorker {
     this.tail = job.then(() => {}, () => {});
     return job;
   }
-  private execute(bytes?: Uint8Array, analyze = false): Promise<Cutout> {
+  private execute(bytes?: Uint8Array, mode: CutoutMode = "cutout"): Promise<Cutout> {
     if (this.closed) return Promise.reject(new CutoutError("Dịch vụ tách nền đang khởi động lại. Hãy thử lại."));
     if (!this.child) this.start();
     return new Promise((resolveJob, reject) => {
       const id = ++this.sequence;
       const timer = setTimeout(() => this.reset(new CutoutError("Tách nền quá thời gian chờ. Lượt tạo không bị trừ.", 504)), 120_000);
       this.pending = { id, resolve: resolveJob, reject, timer };
-      this.child!.stdin.write(`${JSON.stringify(bytes ? { id, image: Buffer.from(bytes).toString("base64"), analyze } : { id, probe: true })}\n`, error => {
+      this.child!.stdin.write(`${JSON.stringify(bytes ? { id, image: Buffer.from(bytes).toString("base64"), analyze: mode !== "cutout", identity: mode === "identity" } : { id, probe: true })}\n`, error => {
         if (error) this.reset(new CutoutError("Không gửi được ảnh tới bộ tách nền local."));
       });
     });
@@ -78,7 +80,7 @@ export class CutoutWorker {
           } else if ("face" in value) {
             const face = value.face;
             if (face !== null && (![face.x, face.y, face.width, face.height].every(n => Number.isFinite(n) && n >= 0 && n <= 1) || face.width <= 0 || face.height <= 0)) throw new Error("Invalid face bounds");
-            pending.resolve({ bytes: new Uint8Array(), face, count: value.count, elapsedMs: Number(value.elapsedMs) || 0 });
+            pending.resolve({ bytes: typeof value.identity === "string" ? Buffer.from(value.identity, "base64") : new Uint8Array(), face, count: value.count, elapsedMs: Number(value.elapsedMs) || 0 });
           } else if (value.ready === true) {
             pending.resolve({ bytes: new Uint8Array(), elapsedMs: 0 });
           } else {
@@ -122,14 +124,14 @@ export class CutoutPool {
     return { running, queued: total - running, capacity: this.workers.length, maxQueue: this.maxQueue };
   }
   ready(): Promise<void> { return Promise.all(this.workers.map(worker => worker.ready())).then(() => {}); }
-  run(bytes: Uint8Array, analyze = false): Promise<Cutout> {
-    const key = `${analyze ? "face:" : "cutout:"}${createHash("sha256").update(bytes).digest("hex")}`, cached = this.cache.get(key);
+  run(bytes: Uint8Array, mode: CutoutMode = "cutout"): Promise<Cutout> {
+    const key = `${mode}:${createHash("sha256").update(bytes).digest("hex")}`, cached = this.cache.get(key);
     if (cached) return Promise.resolve(cached);
     const existing = this.jobs.get(key); if (existing) return existing;
     const total = this.workers.reduce((sum, worker) => sum + worker.load, 0);
     if (total >= this.maxQueue) return Promise.reject(new BusyError("Máy chủ đang quá tải, vui lòng thử lại sau", "QUEUE_FULL", 10));
     const worker = this.workers.reduce((best, next) => next.load < best.load ? next : best);
-    const job = worker.run(bytes, analyze).then(value => {
+    const job = worker.run(bytes, mode).then(value => {
       this.cache.set(key, value);
       if (this.cache.size > 16) this.cache.delete(this.cache.keys().next().value!);
       return value;

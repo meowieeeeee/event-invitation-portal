@@ -22,7 +22,7 @@ export default defineConfig({
     command: "npm run dev -- --port 5175 --strictPort",
     url: "http://127.0.0.1:5175",
     reuseExistingServer: false,
-    env: { EVENT_PORTAL_DB_PATH: "/tmp/event-portal-playwright.sqlite", EVENT_PORTAL_TEST_MODE: "1", ADMIN_USERNAME: "manulife", ADMIN_PASSWORD: "Manulife1", ADMIN_DELETE_PASSWORD: "test-level-2" },
+    env: { EVENT_PORTAL_DB_PATH: "/tmp/event-portal-playwright.sqlite", EVENT_PORTAL_TEST_MODE: "1", ADMIN_USERNAME: "manulife", ADMIN_PASSWORD: "Manulife1", ADMIN_DELETE_PASSWORD: "test-level-2", BFL_API_KEY: "mock-key-never-sent", NODE_OPTIONS: "--import ./tests/helpers/mock-bfl.mjs", MOCK_BFL_LOG: "/tmp/event-portal-bfl.log", MOCK_BFL_MODE: "/tmp/event-portal-bfl.mode" },
     timeout: 30_000,
   },
 });

@@ -5,6 +5,7 @@ import { BusyError, Limiter, type LimiterOptions } from "./concurrency.ts";
 import { requestOrigin } from "./request-url.ts";
 import { proxySafeStatus } from "./proxy-status.ts";
 import { registerQueue } from "./queue-registry.ts";
+import { provideService } from "./services.ts";
 import { JOB_ID, JOB_RESULT_HEADER, PortraitJobs, pendingJob } from "./portrait-jobs.ts";
 
 type ErrorDetails = { upstreamStatus?: number; providerCodes?: number[]; requestId?: string; networkCode?: string; code?: string };
@@ -94,7 +95,8 @@ export function createPortraitHandler(
   const limiter = options.limiter ?? new Limiter({ concurrency: options.concurrency ?? 4, maxQueue: options.maxQueue ?? 40, maxWaitMs: options.maxWaitMs ?? 90_000 });
   const retryDelays = options.retryDelaysMs ?? [2_000, 5_000];
   const budgetMs = options.upstreamBudgetMs ?? 170_000;
-  return async (request: Request): Promise<Response> => {
+  /** `onStart` runs when the request leaves the queue and the provider is called. */
+  return async (request: Request, onStart?: () => void): Promise<Response> => {
     if (request.method !== "POST") return json("Chỉ nhận yêu cầu POST.", 405);
     const apiKey = defaults.apiKey?.trim();
     if (!apiKey || /[\r\n]/.test(apiKey))
@@ -170,7 +172,7 @@ export function createPortraitHandler(
         );
       }
       // Validation above runs before queueing; only the provider call holds a slot.
-      return await limiter.run(() => relay(input, apiKey, request.signal), request.signal);
+      return await limiter.run(() => { onStart?.(); return relay(input, apiKey, request.signal); }, request.signal);
     } catch (error) {
       if (error instanceof BusyError)
         return json(error.message, 429, { code: error.code }, { "Retry-After": String(error.retryAfterSec) });
@@ -323,7 +325,8 @@ export function portraitProxy(defaults: PortraitDefaults = {}, options: Portrait
       const stats = limiter.stats;
       return { running: stats.running, queued: stats.queued, capacity: stats.concurrency, maxQueue: stats.maxQueue };
     });
-    server.httpServer?.once("close", () => { unregister(); jobs.close(); });
+    const withdraw = provideService("generate", (request, onStart) => logged(handle(request, onStart)));
+    server.httpServer?.once("close", () => { unregister(); withdraw(); jobs.close(); });
     server.middlewares.use(async (req, res, next) => {
       const path = req.url?.split("?")[0];
       if (!path?.startsWith("/api/portrait/")) {

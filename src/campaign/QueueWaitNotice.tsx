@@ -21,7 +21,7 @@ function useElapsed(since: number) {
   return now - since;
 }
 
-/** Shown while the server answers "queue full" and the browser keeps retrying.
+/** Shown while the job waits on the server for its turn.
  * The ticking clock is aria-hidden so screen readers announce the message once, not every second. */
 export function QueueWaitNotice({ since }: QueueWaitNoticeProps) {
   const elapsedMs = useElapsed(since);
@@ -32,6 +32,6 @@ export function QueueWaitNotice({ since }: QueueWaitNoticeProps) {
       <time className="campaign-queue-timer" aria-hidden="true" dateTime={`PT${Math.max(0, Math.floor(elapsedMs / 1000))}S`}>{formatElapsed(elapsedMs)}</time>
     </div>
     <p>Đang có nhiều người tạo ảnh cùng lúc. Hệ thống tự tiếp tục khi đến lượt bạn.</p>
-    <p className="campaign-queue-warning">Đừng tải lại hoặc đóng trang · Lượt tạo không bị trừ</p>
+    <p className="campaign-queue-warning">Bạn có thể đóng trang và quay lại sau · Thư mời vẫn được tạo</p>
   </div>;
 }

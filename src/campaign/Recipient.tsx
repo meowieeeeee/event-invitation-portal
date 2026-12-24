@@ -2,26 +2,21 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CampaignNotice, toNotice, type Notice } from "./CampaignNotice";
 import { ArrowDown, Download, Eye, LoaderCircle, LogOut, RefreshCw, SunMedium, UserRound } from "lucide-react";
 import { compactPhoto, MAX_PORTRAIT_SIZE, validateImage } from "../activate/images";
-import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
-import { PORTRAIT_MATTE_VERSION } from "../activate/design";
 import { ImagePreview } from "../activate/ImagePreview";
-import { CAMPAIGN } from "../activate/types";
-import type { Employee, GenerationAttempt } from "../activate/employees/types";
-import { poseReferenceImages } from "../activate/pose-reference";
+import type { Employee } from "../activate/employees/types";
 import { GENERATION_LIMIT } from "../activate/employees/types";
 import { portal } from "./api";
-import type { QueueWatcher } from "./busy-retry";
 import { QueueWaitNotice } from "./QueueWaitNotice";
 import { GenerationQuota } from "./GenerationQuota";
 import { CAMPAIGN_ASSETS, LOCATIONS } from "./locations";
-import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION, composeInvitation, preloadComposition } from "./composition";
-import { generateEventPortrait, randomSeed } from "./generation";
+import { followInvitation, invitationStatus, submitInvitation } from "./follow-invitation";
+import type { RunningJob } from "./invitation-job";
 import { PosePicker } from "./PosePicker";
 import { LocationPicker } from "./LocationPicker";
 import type { EventLocation } from "./locations";
 import type { GenerationPose } from "../activate/types";
 import { uuid } from "../activate/uuid";
-import { toCard, type FinishedInvitation, type InvitationCard, type InvitationThumbnail } from "./saved-card";
+import type { InvitationCard, InvitationThumbnail } from "./saved-card";
 import { RecipientGallery } from "./RecipientGallery";
 import { canSaveToPhotos, saveInvitation } from "./save-invitation";
 import "./campaign.css";
@@ -40,7 +35,12 @@ export function CampaignFrame({ children, login = false }: { children: ReactNode
     {children}
   </section></main>;
 }
-const message = (error: unknown) => error instanceof Error ? error.message : "Chưa hoàn tất thao tác. Hãy thử lại.";
+const STAGE_TEXT: Record<RunningJob["stage"], string> = {
+  identity: "Đang kiểm tra ảnh…", queued: "Đang tạo chân dung của bạn…", portrait: "Đang tạo chân dung của bạn…",
+  cutout: "Đang hoàn thiện chân dung…", compose: "Đang ghép thư mời…",
+};
+/** A short wait is not worth a queue notice. */
+const QUEUE_NOTICE_MS = 4_000;
 
 export default function Recipient() {
   const [employee, setEmployee] = useState<Employee>();
@@ -54,10 +54,10 @@ export default function Recipient() {
   const [busy, setBusy] = useState(false), [checkingImage, setCheckingImage] = useState(false);
   const [choosing, setChoosing] = useState(false), [opening, setOpening] = useState(false);
   const [error, setError] = useState<Notice>(), [status, setStatus] = useState("");
-  /** Set while the server reports the image queue as full; drives the waiting timer. */
+  /** Set while the job waits for its turn at the AI; drives the waiting timer. */
   const [queuedSince, setQueuedSince] = useState<number>();
-  const creating = useRef(false), active = useRef(true), uploading = useRef(0), signing = useRef(false);
-  useEffect(() => { active.current = true; document.title = "Nhận thư mời · Manulife 2027"; return () => { active.current = false; }; }, []);
+  const creating = useRef(false), watching = useRef<AbortController>(undefined), active = useRef(true), uploading = useRef(0), signing = useRef(false);
+  useEffect(() => { active.current = true; document.title = "Nhận thư mời · Manulife 2027"; return () => { active.current = false; watching.current?.abort(); }; }, []);
   function fillEmployee(person: Employee) {
     setEmployee(person); setName(person.name); setAgencyName(person.agencyName ?? ""); setAgencyCode(person.code); setLocation(person.location);
   }
@@ -88,9 +88,6 @@ export default function Recipient() {
     void refresh(); const timer = window.setInterval(() => void refresh(), 5000);
     return () => { mounted = false; window.clearInterval(timer); };
   }, [employee?.id, busy, card?.id, showResult]);
-  // Fetch the artwork while the guest fills in the form, not while they wait for the card.
-  const signedIn = !!employee;
-  useEffect(() => { if (signedIn && location && original) { preloadComposition(location); void poseReferenceImages(pose).catch(() => {}); } }, [signedIn, location, original, pose]);
   /** Loads the received card on demand, when the guest asks to see it. */
   async function openReceived() {
     if (opening) return;
@@ -129,46 +126,47 @@ export default function Recipient() {
     void card.original().then(photo => { if (active.current && uploading.current === picks) setOriginal(chosen => chosen ?? photo); })
       .catch(() => {}); // The guest can simply choose a photo again.
   }
-  async function receive() {
-    if (!employee || !location || !original || creating.current) return;
-    creating.current = true; setBusy(true); setError(undefined); setStatus("Đang chuẩn bị ảnh…");
-    let attempt: GenerationAttempt | undefined, heartbeat: number | undefined;
-    try {
-      const reservation = await portal.reserve(employee.id, uuid(), { name, agencyName, agencyCode, location });
-      if (reservation.reused) throw new Error("Yêu cầu đang được xử lý. Hãy chờ thư mời hoàn tất.");
-      attempt = reservation.attempt;
-      heartbeat = window.setInterval(() => { void portal.renew(attempt!.id).catch(() => {}); }, 30_000);
-      const seed = randomSeed();
-      if (active.current) setStatus("Đang tạo chân dung của bạn…");
-      const queue: QueueWatcher = {
-        onWait: () => { if (active.current) setQueuedSince(since => since ?? Date.now()); },
-        onResume: () => { if (active.current) setQueuedSince(undefined); },
-      };
-      const result = await generateEventPortrait(original, pose, seed, queue);
-      if (active.current) setStatus("Đang hoàn thiện chân dung…");
-      const portrait = await cutoutGeneratedPortrait(result.blob, false, queue);
-      if (active.current) setStatus("Đang ghép thư mời…");
-      const person = reservation.employee;
-      const composed = await composeInvitation({ location: person.location!, name: person.registeredName!, agencyName: person.agencyName ?? "", agencyCode: person.agencyCode!, portrait });
-      const now = Date.now();
-      const invitation: FinishedInvitation = {
-        id: attempt.invitationId, employeeId: employee.id, eventId: CAMPAIGN.id, code: uuid(), name: person.registeredName!, agency: person.agencyName ?? "",
-        campaign: { location: person.location!, agencyCode: person.agencyCode!, version: CAMPAIGN_COMPOSITION_VERSION }, original, portrait, portraitSource: result.blob, portraitIdentity: result.identityReference,
-        portraitMatteVersion: PORTRAIT_MATTE_VERSION, sourceVersion: 1, portraitVersion: 1, revision: 1, layoutVersion: CAMPAIGN_LAYOUT_VERSION,
-        preview: composed.card, selection: result.selection, rsvp: "pending", createdAt: now, updatedAt: now,
-      };
-      if (active.current) setStatus("Đang gửi thư mời lên máy chủ, vui lòng giữ trang này…");
-      await portal.complete(attempt.id, invitation);
-      // The browser already holds every image it just uploaded: show them instead of downloading them again.
-      if (active.current) { setCard(await toCard(invitation)); setShowResult(true); setEmployee(await portal.employee(employee.id)); setStatus(""); }
-    } catch (error) {
-      if (attempt) await portal.fail(attempt.id, message(error)).catch(() => {});
-      if (active.current) { setError(toNotice(error)); setStatus(""); }
+  /** Shows the progress of the job on the server, then its result. Leaving the page only stops the watching. */
+  async function follow(person: Employee, signal: AbortSignal) {
+    const result = await followInvitation(job => {
+      setStatus(STAGE_TEXT[job.stage]);
+      setQueuedSince(since => job.stage === "queued" && job.stageMs > QUEUE_NOTICE_MS ? since ?? Date.now() - job.stageMs : undefined);
+    }, signal);
+    if (result.state === "none") throw new Error("Máy chủ vừa khởi động lại nên lượt tạo bị dừng. Lượt đã được hoàn lại, hãy thử lại.");
+    if (result.state === "failed") throw new Error(result.error);
+    setQueuedSince(undefined); setStatus("Đang mở thư mời…");
+    const [image, current] = await Promise.all([portal.card(result.invitationId), portal.employee(person.id)]);
+    if (signal.aborted) return;
+    setEmployee(current); setStatus("");
+    if (image) { setCard(image); setShowResult(true); }
+  }
+  async function watch(person: Employee, begin?: () => Promise<unknown>) {
+    if (creating.current) return;
+    const controller = watching.current = new AbortController();
+    creating.current = true; setBusy(true); setError(undefined);
+    try { await begin?.(); await follow(person, controller.signal); }
+    catch (error) {
+      if (controller.signal.aborted) return;
+      setError(toNotice(error)); setStatus("");
+      const current = await portal.employee(person.id).catch(() => undefined);
+      if (current && !controller.signal.aborted) setEmployee(current);
     } finally {
-      if (heartbeat !== undefined) window.clearInterval(heartbeat);
-      creating.current = false; if (active.current) { setBusy(false); setQueuedSince(undefined); }
+      creating.current = false;
+      if (!controller.signal.aborted) { setBusy(false); setQueuedSince(undefined); }
     }
   }
+  async function receive() {
+    if (!employee || !location || !original) return;
+    await watch(employee, () => { setStatus("Đang gửi ảnh…"); return submitInvitation({ requestId: uuid(), pose, agencyName, location }, original); });
+  }
+  // The page was reloaded, or opened on another device, while the server is still working: pick the job up again.
+  const unfinished = !busy && (employee?.pending ?? 0) > 0;
+  useEffect(() => {
+    if (!unfinished || !employee) return;
+    let mounted = true;
+    void invitationStatus().then(status => { if (mounted && status.state === "running") void watch(employee); }).catch(() => {}); // The 5 s refresh asks again.
+    return () => { mounted = false; };
+  }, [unfinished, employee]);
   if (checkingSession) return <CampaignFrame login><div className="campaign-loading" role="status"><LoaderCircle className="spin" />Đang mở thư mời…</div></CampaignFrame>;
   if (!employee) return <CampaignFrame login>
     <h1 className="visually-hidden">Đăng nhập nhận thư mời</h1>
@@ -237,7 +235,7 @@ export default function Recipient() {
         {employee.pending > 0 && !busy && <CampaignNotice busy notice={{ tone: "info", text: "Ảnh đang được tạo ở phiên khác. Hãy chờ hoàn tất." }} />}
       </div>
       <button className="campaign-submit" disabled={busy || opening || checkingImage || !original || !location || remaining <= 0}>{busy ? <><LoaderCircle size={18} className="spin" />Đang tạo thư mời…</> : "Nhận thư mời"}</button>
-      {queuedSince !== undefined ? <QueueWaitNotice since={queuedSince} /> : status && <CampaignNotice busy className="campaign-notice-progress" notice={{ tone: "info", text: status }} />}
+      {queuedSince !== undefined ? <QueueWaitNotice since={queuedSince} /> : status && <CampaignNotice busy className="campaign-notice-progress" notice={{ tone: "info", text: status }}>{status !== "Đang gửi ảnh…" && <p>Bạn có thể đóng trang này. Thư mời vẫn được tạo và lưu lại cho bạn.</p>}</CampaignNotice>}
     </form>
     <div className="campaign-account-actions">{(card || employee.selectedId) && <button type="button" className="is-view" disabled={opening || (busy && !card)} onClick={() => void openReceived()}>{opening ? <><LoaderCircle size={18} className="spin" />Đang mở…</> : "Xem thư mời đã nhận"}</button>}<button type="button" className="is-logout" disabled={busy || opening} onClick={() => void logout()}>Đăng xuất</button></div>
   </CampaignFrame>;

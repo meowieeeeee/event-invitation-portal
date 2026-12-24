@@ -9,6 +9,8 @@ services:
       CUTOUT_WORKERS: "8"
       CUTOUT_THREADS: "1"
       CUTOUT_MAX_QUEUE: "80"
+      # Ghép thư mời: số ảnh ghép cùng lúc (mỗi ảnh dưới 1 giây).
+      COMPOSE_WORKERS: "4"
       # BFL cho mặc định 24 task đang chạy/tài khoản (vượt = 429); chừa 4 cho task bị khách hủy giữa chừng và máy dev.
       PORTRAIT_CONCURRENCY: "20"
       PORTRAIT_MAX_QUEUE: "150"

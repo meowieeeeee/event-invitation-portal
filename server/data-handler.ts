@@ -7,6 +7,10 @@ import { PortalAuth, type PortalCredentials } from "./portal-auth.ts";
 import { createThumbnailer, type Thumbnailer } from "./thumbnail.ts";
 import { requestOrigin } from "./request-url.ts";
 import { readQueue } from "./queue-registry.ts";
+import { service } from "./services.ts";
+import { Composer } from "./composer.ts";
+import { envNumber } from "./concurrency.ts";
+import { InvitationJobs, createInvitationHandler } from "./invitation-jobs.ts";
 import { SECOND_PASSWORD_OPERATIONS, SecondPasswordSchema } from "../src/campaign/second-password.ts";
 import { DeleteEmployeeSchema, type DeletedEmployee } from "../src/campaign/delete-employee.ts";
 import type { ClearedData } from "../src/campaign/clear-data.ts";
@@ -165,8 +169,21 @@ export function dataProxy(path: string, testMode = false, credentials?: PortalCr
   let database: SqliteStore | undefined;
   const auth = credentials ? new PortalAuth(credentials) : undefined, makeThumbnail = createThumbnailer(process.cwd(), python);
   const attach = (server: ViteDevServer | PreviewServer) => {
-    const getHandler = () => createDataHandler(database ??= new SqliteStore(path, { imageDir }), testMode, auth, makeThumbnail);
-    server.httpServer?.once("close", () => { database?.close(); database = undefined; });
+    const composer = new Composer(process.cwd(), envNumber(process.env.COMPOSE_WORKERS, 2, 1, 8));
+    let jobs: InvitationJobs | undefined;
+    const open = () => {
+      if (!database) {
+        database = new SqliteStore(path, { imageDir });
+        jobs = new InvitationJobs(database, { composer, cutout: service("cutout"), generate: service("generate") });
+        jobs.recover();
+      }
+      return { database, jobs: jobs! };
+    };
+    const getHandler = () => {
+      const { database, jobs } = open(), data = createDataHandler(database, testMode, auth, makeThumbnail), invitations = createInvitationHandler(jobs, auth);
+      return (request: Request) => new URL(request.url).pathname.startsWith("/api/invitations/") ? invitations(request) : data(request);
+    };
+    server.httpServer?.once("close", () => { jobs?.close(); composer.close(); database?.close(); database = undefined; });
     server.middlewares.use(async (req, res, next) => {
       if (auth && req.url?.startsWith("/api/portrait/")) {
         const access = new Request(requestOrigin(req), { headers: { cookie: req.headers.cookie ?? "" } });
@@ -175,7 +192,7 @@ export function dataProxy(path: string, testMode = false, credentials?: PortalCr
           res.end(JSON.stringify({ error: "Hãy đăng nhập trước khi tạo chân dung." })); return;
         }
       }
-      if (!req.url?.split("?")[0]?.match(/^\/api\/(data|assets|auth|admin)\//)) return next();
+      if (!req.url?.split("?")[0]?.match(/^\/api\/(data|assets|auth|admin|invitations)\//)) return next();
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
