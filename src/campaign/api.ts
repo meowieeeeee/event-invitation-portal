@@ -5,7 +5,8 @@ import { rawDataCall, recordCall, retryConnection } from "../activate/data-clien
 import { toCard, toThumbnail, type FinishedInvitation, type InvitationCard, type InvitationThumbnail } from "./saved-card";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
 import { CAMPAIGN_COMPOSITION_VERSION, composeInvitation } from "./composition";
-import { QueueStatusSchema, type QueueStatus } from "./queue-status";
+import { AttemptLogSchema, type AttemptQuery } from "./attempt-log";
+import { QueueStatusSchema } from "./queue-status";
 import type { ClearedData } from "./clear-data";
 import type { DeletedEmployee, DeleteEmployeeRequest } from "./delete-employee";
 import { z } from "zod";
@@ -56,23 +57,21 @@ export async function authRequest(path: string, body?: unknown): Promise<PortalS
   }
   return result;
 }
-/** Admin-only live queue counters. Validates the payload at the boundary. */
-async function queueStatus(signal?: AbortSignal): Promise<QueueStatus> {
+/** Admin-only read endpoints. The payload is validated at the boundary. */
+async function adminRead<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
   let response: Response;
-  try { response = await fetch("/api/admin/queue", { cache: "no-store", signal }); }
+  try { response = await fetch(`/api/admin/${path}`, { cache: "no-store", signal }); }
   catch (error) { if (signal?.aborted) throw error; throw new Error("Không kết nối được máy chủ để đọc hàng chờ."); }
   const body: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const message = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : undefined;
-    throw new Error(message || "Chưa đọc được hàng chờ. Hãy thử lại.");
-  }
-  const parsed = QueueStatusSchema.safeParse(body);
+  if (!response.ok) throw new Error(ErrorBodySchema.parse(body ?? {}).error || "Chưa đọc được hàng chờ. Hãy thử lại.");
+  const parsed = schema.safeParse(body);
   if (!parsed.success) throw new Error("Máy chủ trả dữ liệu hàng chờ chưa hợp lệ.");
   return parsed.data;
 }
 
 export const portal = {
-  queue: queueStatus,
+  queue: (signal?: AbortSignal) => adminRead("queue", QueueStatusSchema, signal),
+  attempts: ({ status, q, page }: AttemptQuery, signal?: AbortSignal) => adminRead(`attempts?${new URLSearchParams({ status, q, page: String(page) })}`, AttemptLogSchema, signal),
   session: () => authRequest("session"),
   login: (role: "admin" | "employee", username: string, password: string) => authRequest(role, { username, password }),
   logout: (role: "admin" | "employee") => authRequest("logout", { role }),

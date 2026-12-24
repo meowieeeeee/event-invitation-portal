@@ -1,4 +1,5 @@
 import type { EventLocation } from "../locations";
+import { searchable } from "../searchable";
 import type { Employee, ImportRow } from "../../activate/employees/types";
 
 /** Where an employee is in the invitation journey. Every employee is in exactly one stage. */
@@ -15,9 +16,6 @@ export const STAGE_LABELS: Record<InvitationStage, string> = { received: "Đã n
 
 export const stageOf = (person: Pick<Employee, "receivedAt" | "generated">): InvitationStage =>
   person.receivedAt ? "received" : person.generated > 0 ? "ready" : "new";
-
-/** Accent-insensitive text for Vietnamese search. */
-const searchable = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLocaleLowerCase("vi");
 
 export function filterEmployees(employees: readonly Employee[], { query, location, status }: DirectoryFilters): Employee[] {
   const needle = searchable(query.trim());

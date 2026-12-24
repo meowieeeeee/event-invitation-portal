@@ -4,7 +4,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { CAMPAIGN, MODELS, type GenerationPose } from "../src/activate/types.ts";
 import { PORTRAIT_MATTE_VERSION } from "../src/activate/matte-version.ts";
 import type { Employee, GenerationAttempt } from "../src/activate/employees/types.ts";
-import { JobRequestSchema, MAX_JOB_PHOTO, type JobRequest, type JobStatus, type RunningJob } from "../src/campaign/invitation-job.ts";
+import { JOB_STAGES, JobRequestSchema, MAX_JOB_PHOTO, type JobRequest, type JobStatus, type RunningJob } from "../src/campaign/invitation-job.ts";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION } from "../src/campaign/layout.ts";
 import { eventPortraitPrompt } from "../src/campaign/prompt.ts";
 import { BusyError } from "./concurrency.ts";
@@ -16,7 +16,10 @@ import { SqliteStore, StoreError, type AssetRef } from "./sqlite-store.ts";
 import { storeService } from "./store-service.ts";
 
 /** A failure whose text is written for the guest. */
-class JobError extends Error {}
+class JobError extends Error {
+  /** `detail`: short technical reason, shown to the admin only. */
+  constructor(message: string, readonly detail?: string) { super(message); }
+}
 type Job = { id: string; attempt: GenerationAttempt; status: JobStatus; stageAt: number; endedAt?: number };
 export type JobOptions = {
   maxJobs?: number;
@@ -47,6 +50,20 @@ export class InvitationJobs {
   status(employeeId: string): JobStatus {
     const job = this.jobs.get(employeeId); if (!job) return { state: "none" };
     return job.status.state === "running" ? { ...job.status, stageMs: Date.now() - job.stageAt } : job.status;
+  }
+  /** Live step of an attempt this server is working on. */
+  stageOf(attemptId: string) {
+    for (const { attempt, status } of this.jobs.values()) if (attempt.id === attemptId && status.state === "running") return status.stage;
+    return undefined;
+  }
+  get maxJobs() { return this.options.maxJobs; }
+  /** Guests at each step right now, in order of work. */
+  load(now = Date.now()) {
+    const running = [...this.jobs.values()].flatMap(({ status, stageAt }) => status.state === "running" ? [{ stage: status.stage, ms: now - stageAt }] : []);
+    return JOB_STAGES.map(stage => {
+      const here = running.filter(job => job.stage === stage);
+      return { stage, people: here.length, longestMs: Math.max(0, ...here.map(job => job.ms)) };
+    });
   }
   /** Reserves the attempt and starts working. Sending the same request again only returns its status. */
   start(employeeId: string, request: JobRequest, photo: Uint8Array): JobStatus {
@@ -83,7 +100,7 @@ export class InvitationJobs {
     } catch (error) {
       const message = error instanceof JobError || error instanceof CutoutError || error instanceof StoreError ? error.message : "Chưa tạo được thư mời. Hãy thử lại; lượt tạo không bị trừ.";
       if (!this.closed) {
-        try { storeService(this.db, "attempts/fail", { id: job.attempt.id, error: message }); } catch (cause) { this.log("error", "Không hoàn được lượt tạo", { attempt: job.attempt.id, error: String(cause) }); }
+        try { storeService(this.db, "attempts/fail", { id: job.attempt.id, error: message, stage: job.status.state === "running" ? job.status.stage : undefined, detail: error instanceof JobError ? error.detail : undefined }); } catch (cause) { this.log("error", "Không hoàn được lượt tạo", { attempt: job.attempt.id, error: String(cause) }); }
       }
       job.status = { state: "failed", id: job.id, error: message };
       this.log("warn", "Tạo thư mời lỗi", { attempt: job.attempt.id, ms: Date.now() - started, ...timings, error: error instanceof Error ? error.message : String(error) });
@@ -103,9 +120,9 @@ export class InvitationJobs {
       form.set("input_image_2", png(references.pose), `${pose}.png`); form.set("input_image_3", png(references.hand), `${pose}-hand-detail.png`);
       const response = await generate(new Request("http://localhost/api/portrait/generate", { method: "POST", body: form }), () => this.stage(job, "portrait"));
       if (response.ok) return { bytes: new Uint8Array(await response.arrayBuffer()), type: response.headers.get("content-type") ?? "image/png" };
-      const failure = await response.json().catch(() => ({})) as { error?: string; code?: string };
+      const failure = await response.json().catch(() => ({})) as { error?: string; code?: string; networkCode?: string; upstreamStatus?: number };
       if (response.status === 429 && failure.code && RETRYABLE.has(failure.code)) { this.stage(job, "queued"); throw new BusyError(failure.error ?? "", "QUEUE_TIMEOUT", 0); }
-      throw new JobError(failure.error || "Chưa tạo được chân dung. Hãy thử lại.");
+      throw new JobError(failure.error || "Chưa tạo được chân dung. Hãy thử lại.", [failure.networkCode, failure.upstreamStatus && `BFL HTTP ${failure.upstreamStatus}`, failure.code].filter(Boolean).join(" · "));
     }));
 
     this.stage(job, "cutout");

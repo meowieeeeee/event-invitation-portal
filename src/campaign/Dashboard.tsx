@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { portal } from "./api";
 import { CAMPAIGN_ASSETS } from "./locations";
 import { DashboardContent } from "./dashboard/DashboardContent";
+import { DashboardShell } from "./dashboard/DashboardShell";
+import { QueuePage } from "./dashboard/QueuePage";
 import { errorText } from "./dashboard/format";
 import "./campaign.css";
 import "./dashboard/dashboard.css";
@@ -25,7 +27,11 @@ export default function Dashboard() {
       .catch(error => setError(errorText(error))).finally(() => { loggingIn.current = false; setSigning(false); });
   }
   if (checking) return <main className="dashboard-login"><p role="status">Đang kiểm tra đăng nhập…</p></main>;
-  if (authenticated) return <DashboardContent onLogout={async () => { await portal.logout("admin"); setAuthenticated(false); setPassword(""); }} />;
+  if (authenticated) return <DashboardShell onLogout={async () => { await portal.logout("admin"); setAuthenticated(false); setPassword(""); }}><Routes>
+    <Route index element={<DashboardContent />} />
+    <Route path="hang-cho" element={<QueuePage />} />
+    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+  </Routes></DashboardShell>;
   return <main className="dashboard-login dashboard-signin">
     <div className="dashboard-signin-art">
       <img src={CAMPAIGN_ASSETS.background} alt="Manulife · Kỷ nguyên xanh · Stronger Faster Better" fetchPriority="high" />

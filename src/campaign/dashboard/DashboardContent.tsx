@@ -1,9 +1,6 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { Download, LogOut, Trash2, Upload } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Download, Trash2, Upload } from "lucide-react";
 import { portal } from "../api";
-import { CAMPAIGN_ASSETS } from "../locations";
-import { QueueStatusPanel } from "../QueueStatusPanel";
 import { downloadEmployeeTemplate, exportEmployeeReport, readEmployeesExcel } from "../../activate/employees/excel";
 import { GENERATION_LIMIT, type Employee, type ImportRow } from "../../activate/employees/types";
 import { NO_FILTERS, filterEmployees, summarize, type DirectoryFilters } from "./directory";
@@ -18,12 +15,13 @@ import { useDashboard } from "./useDashboard";
 
 const NO_EMPLOYEES: Employee[] = [];
 
-export function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }) {
+export function DashboardContent() {
   const { data, busy, error, refresh, action, setDefaultLimit, setEmployeeLimit, deleteEmployee, clearData } = useDashboard();
   const [filters, setFilters] = useState<DirectoryFilters>(NO_FILTERS), [page, setPage] = useState(0);
   const [preview, setPreview] = useState<{ rows: ImportRow[]; filename: string }>(), [notice, setNotice] = useState("");
   const [detailId, setDetailId] = useState<string>(), [removing, setRemoving] = useState<Employee>(), [clearing, setClearing] = useState(false);
 
+  useEffect(() => { document.title = "Quản lý thư mời · Manulife 2027"; }, []);
   const employees = data?.employees ?? NO_EMPLOYEES, defaultLimit = data?.generationLimit ?? GENERATION_LIMIT;
   const summary = useMemo(() => summarize(employees), [employees]);
   const visible = useMemo(() => filterEmployees(employees, filters), [employees, filters]);
@@ -41,18 +39,11 @@ export function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }
     setNotice(`Đã import ${result.inserted} nhân viên, bổ sung thông tin cho ${result.updatedLocations ?? 0} mã đã có. Bỏ qua ${result.skipped} mã đã có và ${result.invalid} dòng lỗi.`);
   }, onError);
 
-  return <div className="event-dashboard">
+  return <>
     <div className="dashboard-band">
-      <header className="dashboard-header"><Link to="/" aria-label="Trang nhận thư mời"><img src={CAMPAIGN_ASSETS.logo} alt="Manulife" /></Link>
-        <nav aria-label="Tài khoản"><Link to="/">Trang nhận thư mời</Link><button type="button" disabled={busy} onClick={() => void action(onLogout)}><LogOut size={17} aria-hidden="true" />Đăng xuất</button></nav></header>
-      <div className="dashboard-overview">
-        <div className="dashboard-overview-main">
-          <div className="dashboard-heading"><div><h1>Quản lý thư mời</h1><p>Hội nghị Phát động kinh doanh 2027</p></div>
-            <button type="button" className="dashboard-outline" disabled={!data || busy} onClick={() => void action(async () => { if (data) await exportEmployeeReport(data); })}><Download size={17} aria-hidden="true" />Xuất báo cáo</button></div>
-          <ProgressOverview summary={summary} loading={!data} filters={filters} onFilter={changeFilters} />
-        </div>
-        <QueueStatusPanel />
-      </div>
+      <div className="dashboard-heading"><div><h1>Quản lý thư mời</h1><p>Hội nghị Phát động kinh doanh 2027</p></div>
+        <button type="button" className="dashboard-outline" disabled={!data || busy} onClick={() => void action(async () => { if (data) await exportEmployeeReport(data); })}><Download size={17} aria-hidden="true" />Xuất báo cáo</button></div>
+      <ProgressOverview summary={summary} loading={!data} filters={filters} onFilter={changeFilters} />
     </div>
     <main className="dashboard-main">
       <aside className="dashboard-side" aria-label="Quản lý dữ liệu">
@@ -82,7 +73,6 @@ export function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }
           onDefaultLimit={setDefaultLimit} onEmployeeLimit={setEmployeeLimit} onDetail={setDetailId} onDelete={setRemoving} />
       </div>
     </main>
-    <footer className="dashboard-footer"><small>Version 1.0.1</small></footer>
     {detail && <EmployeeDetail employee={detail} defaultLimit={defaultLimit} onLimit={limit => setEmployeeLimit(detail, limit)} onClose={() => setDetailId(undefined)} />}
     {removing && <DeleteEmployeeDialog key={removing.id} employee={removing} onClose={() => setRemoving(undefined)}
       onDelete={async password => { await deleteEmployee(removing, password); setRemoving(undefined); setNotice(`Đã xóa ${removing.name} (${removing.code}).`); }} />}
@@ -91,5 +81,5 @@ export function DashboardContent({ onLogout }: { onLogout: () => Promise<void> }
       setClearing(false); setDetailId(undefined); changeFilters(NO_FILTERS);
       setNotice(`Đã xóa toàn bộ dữ liệu: ${cleared.employees} nhân viên và ${cleared.images} ảnh.`); window.scrollTo({ top: 0 });
     }} />}
-  </div>;
+  </>;
 }

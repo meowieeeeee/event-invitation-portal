@@ -28,6 +28,8 @@ export class Composer {
     const bundled = resolve(root, "dist-server/compose-worker.mjs"), source = resolve(root, "server/compose-worker.ts");
     this.file = process.argv[1]?.includes("dist-server") || !existsSync(source) ? bundled : source;
   }
+  /** Cards drawn at the same time. */
+  get size() { return this.slots.length; }
   async card(request: Omit<CardRequest, "kind">): Promise<Uint8Array> {
     return (await this.run({ kind: "card", ...request }))[0]!;
   }

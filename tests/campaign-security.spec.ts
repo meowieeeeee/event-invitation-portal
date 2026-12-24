@@ -193,7 +193,7 @@ test("Hàng chờ chỉ admin đọc được, trả số đang chạy/đang ch�
     expect(response.headers.get("cache-control")).toBe("no-store");
     const body = QueueStatusSchema.parse(await response.json());
     expect(body.portrait).toEqual({ running: 1, queued: 1, capacity: 1, maxQueue: 5 });
-    expect(body.pendingAttempts).toBe(0);
+    expect(body.pendingAttempts).toBe(0); expect(body.steps).toEqual([]);
     expect((await call("/api/admin/queue", {}, cookie)).status).toBe(405);
   } finally { release(); await Promise.all(jobs); unregister(); db.close(); }
 });

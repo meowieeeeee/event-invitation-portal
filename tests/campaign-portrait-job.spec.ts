@@ -49,6 +49,15 @@ test("Mất mạng ngắn tới BFL: hỏi lại, không tạo thêm ảnh", asy
   submits = 0;
   expect((await generate(provider({ submit: () => { submits++; throw dropped("ECONNRESET"); } }))).status).toBe(502); expect(submits).toBe(1);
 });
+test("Máy chủ giao ảnh từ chối mãi: bỏ cuộc có hạn, log nêu đúng máy chủ và địa chỉ, không lộ link", async () => {
+  const lines: string[] = [], warn = console.warn; console.warn = (line: string) => { lines.push(line); };
+  try {
+    const handle = createPortraitHandler(provider({ image: () => { throw dropped("ECONNREFUSED"); } }), { apiKey: "test" }, { patienceMs: 30 });
+    const response = await handle(new Request("http://test.local/api/portrait/generate", { method: "POST", body: form() }));
+    expect(response.status).toBe(502); await expect.poll(() => lines.length).toBe(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ step: "download", host: "delivery.bfl.ai", networkCode: "ECONNREFUSED" }); expect(lines[0]).not.toContain("a.png");
+  } finally { console.warn = warn; }
+});
 test("Trình duyệt và máy chủ: ảnh về đủ dù proxy trả 524 và mất kết nối", async () => {
   let submits = 0; const real = globalThis.fetch;
   const stack: ((req: IncomingMessage, res: ServerResponse, next: () => void) => void)[] = [];

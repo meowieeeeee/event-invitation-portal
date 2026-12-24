@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { Readable } from "node:stream";
 import type { Plugin } from "vite";
 import { MODELS } from "../src/activate/types.ts";
@@ -26,8 +27,14 @@ const networkCode = (error: unknown) => {
   const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;
   return typeof code === "string" && /^[A-Z0-9_]{3,40}$/.test(code) ? code : undefined;
 };
-/** Polls and downloads that may fail in a row before an image already being made is given up. */
-const MAX_FETCH_FAILURES = 5;
+/** How long polls and downloads may keep failing before an image that is already paid for is given up.
+ * The provider keeps a finished image much longer than this. */
+const PATIENCE_MS = 45_000;
+/** Which provider server refused us and where its name points: a name resolved to 127.0.0.1 or 0.0.0.0 is a DNS block. */
+async function logUnreachable(step: string, url: URL, code: string | undefined) {
+  const addresses = await lookup(url.hostname, { all: true }).then(found => found.map(entry => entry.address), error => [String((error as NodeJS.ErrnoException).code)]);
+  console.warn(JSON.stringify({ time: new Date().toISOString(), level: "warn", message: "Không nối được máy chủ BFL, lỗi mạng", step, host: url.hostname, addresses, networkCode: code }));
+}
 async function limitedBody(request: Request) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error("Thiếu ảnh chân dung.");
@@ -79,11 +86,14 @@ function imageDimensions(bytes: Uint8Array): [number, number] | undefined {
     pos += length;
   }
 }
+const SUBMIT_URL = "https://api.bfl.ai/v1/flux-3.1-image";
 export type PortraitDefaults = { apiKey?: string };
 export type PortraitOptions = Partial<LimiterOptions> & {
   limiter?: Limiter;
   /** Delays before re-sending a request BFL rejected as overloaded/rate-limited. */
   retryDelaysMs?: number[];
+  /** How long polls and the download may keep failing in a row. */
+  patienceMs?: number;
   /** Upper bound for the whole upstream phase (all retries) once a slot is held. */
   upstreamBudgetMs?: number;
 };
@@ -94,7 +104,7 @@ export function createPortraitHandler(
 ) {
   const limiter = options.limiter ?? new Limiter({ concurrency: options.concurrency ?? 4, maxQueue: options.maxQueue ?? 40, maxWaitMs: options.maxWaitMs ?? 90_000 });
   const retryDelays = options.retryDelaysMs ?? [2_000, 5_000];
-  const budgetMs = options.upstreamBudgetMs ?? 170_000;
+  const budgetMs = options.upstreamBudgetMs ?? 170_000, patienceMs = options.patienceMs ?? PATIENCE_MS;
   /** `onStart` runs when the request leaves the queue and the provider is called. */
   return async (request: Request, onStart?: () => void): Promise<Response> => {
     if (request.method !== "POST") return json("Chỉ nhận yêu cầu POST.", 405);
@@ -226,8 +236,9 @@ export function createPortraitHandler(
       let submitted: Response;
       for (let attempt = 0; ; attempt++) {
         const delay = retryDelays[attempt];
-        try { submitted = await fetcher("https://api.bfl.ai/v1/flux-3.1-image", { method: "POST", headers, body: payload, signal, redirect: "error" }); }
+        try { submitted = await fetcher(SUBMIT_URL, { method: "POST", headers, body: payload, signal, redirect: "error" }); }
         catch (error) {
+          if (!signal.aborted) void logUnreachable("submit", new URL(SUBMIT_URL), networkCode(error));
           if (signal.aborted || delay === undefined || !CONNECT_FAILURES.has(networkCode(error) ?? "")) throw error;
           await sleep(delay, signal); continue;
         }
@@ -239,18 +250,20 @@ export function createPortraitHandler(
       const job = await submitted.json();
       const pollingURL = trustedURL(job?.polling_url, true);
       // The image is already being made: a short network drop must not throw it away.
-      const patient = async <T>(work: () => Promise<T>): Promise<T> => {
-        for (let failures = 1; ; failures++) {
-          try { return await work(); }
+      const patient = async (step: string, url: URL, init: RequestInit): Promise<Response> => {
+        for (let since = 0; ;) {
+          try { return await fetcher(url, { ...init, signal, redirect: "error" }); }
           catch (error) {
-            if (signal.aborted || !networkCode(error) || failures >= MAX_FETCH_FAILURES) throw error;
-            await sleep(1_000, signal);
+            const code = networkCode(error); if (signal.aborted) throw error;
+            if (!since) { since = Date.now(); void logUnreachable(step, url, code); }
+            if (!code || Date.now() - since >= patienceMs) throw error;
+            await sleep(Math.min(1_000, patienceMs), signal);
           }
         }
       };
       while (true) {
         signal.throwIfAborted();
-        const poll = await patient(() => fetcher(pollingURL, { headers, signal, redirect: "error" }));
+        const poll = await patient("poll", pollingURL, { headers });
         if (!poll.ok) {
           if (poll.status === 429 || poll.status >= 500) {
             await poll.body?.cancel();
@@ -264,7 +277,7 @@ export function createPortraitHandler(
           return json("BFL đã chặn yêu cầu hoặc kết quả bằng bộ lọc nội dung. Hãy chọn ảnh khác hoặc điều chỉnh mô tả.", 422, { code: "PORTRAIT_OUTPUT_FLAGGED" });
         if (result?.status === "Ready") {
           const imageURL = trustedURL(result.result?.sample, false);
-          const response = await patient(() => fetcher(imageURL, { signal, redirect: "error" }));
+          const response = await patient("download", imageURL, {});
           if (!response.ok) return providerError(response.status);
           const reader = response.body?.getReader();
           if (!reader) return json("BFL trả ảnh rỗng.", 502);

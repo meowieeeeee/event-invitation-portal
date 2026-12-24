@@ -19,7 +19,7 @@ export default function App() {
   return <Suspense fallback={<main className="route-loading" role="status">Đang tải…</main>}><Routes>
     <Route path="/" element={<Recipient />} />
     <Route path="/nhan-thu-moi" element={<Recipient />} />
-    <Route path="/dashboard" element={<Dashboard />} />
+    <Route path="/dashboard/*" element={<Dashboard />} />
     <Route path="/admin/*" element={<Navigate to="/dashboard" replace />} />
     <Route path="/join" element={<Navigate to="/" replace />} />
     <Route path="/employee/*" element={<Navigate to="/" replace />} />

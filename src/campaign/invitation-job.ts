@@ -2,6 +2,7 @@ import { z } from "zod";
 
 /** What the server is doing for one guest. The order is the order of work. */
 export const JOB_STAGES = ["identity", "queued", "portrait", "cutout", "compose"] as const;
+export type JobStage = (typeof JOB_STAGES)[number];
 export const JobStatusSchema = z.discriminatedUnion("state", [
   /** The server knows no job for this guest: none was sent, or the server has restarted since. */
   z.object({ state: z.literal("none") }),

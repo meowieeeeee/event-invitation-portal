@@ -6,6 +6,8 @@ import { storeService } from "./store-service.ts";
 import { PortalAuth, type PortalCredentials } from "./portal-auth.ts";
 import { createThumbnailer, type Thumbnailer } from "./thumbnail.ts";
 import { requestOrigin } from "./request-url.ts";
+import { AttemptQuerySchema } from "../src/campaign/attempt-log.ts";
+import { readAttemptLog } from "./attempt-log.ts";
 import { readQueue } from "./queue-registry.ts";
 import { service } from "./services.ts";
 import { Composer } from "./composer.ts";
@@ -14,13 +16,18 @@ import { InvitationJobs, createInvitationHandler } from "./invitation-jobs.ts";
 import { SECOND_PASSWORD_OPERATIONS, SecondPasswordSchema } from "../src/campaign/second-password.ts";
 import { DeleteEmployeeSchema, type DeletedEmployee } from "../src/campaign/delete-employee.ts";
 import type { ClearedData } from "../src/campaign/clear-data.ts";
-import type { QueueStatus } from "../src/campaign/queue-status.ts";
+import type { QueueStatus, QueueStep } from "../src/campaign/queue-status.ts";
 
 /** Live queue counters + reserved attempts in SQLite; read-only, admin only. */
-function queueStatus(db: SqliteStore): QueueStatus {
+type JobLoad = { stageOf: (attemptId: string) => QueueStep["stage"] | undefined; steps: Omit<QueueStep, "capacity">[]; maxPeople: number; composers: number };
+function queueStatus(db: SqliteStore, load?: () => JobLoad): QueueStatus {
   const now = Date.now();
   const pendingAttempts = db.all<{ expiresAt: number }>("attempts", "AND status='pending'").filter(attempt => attempt.expiresAt > now).length;
-  return { portrait: readQueue("portrait"), cutout: readQueue("cutout"), pendingAttempts, at: now };
+  const portrait = readQueue("portrait"), cutout = readQueue("cutout"), jobs = load?.();
+  // Face check and cutout share the Python workers.
+  const drawing = portrait?.capacity ?? 1, cutting = cutout?.capacity ?? 1;
+  const capacity: Record<QueueStep["stage"], number> = { identity: cutting, queued: drawing, portrait: drawing, cutout: cutting, compose: jobs?.composers ?? 1 };
+  return { portrait, cutout, steps: jobs?.steps.map(step => ({ ...step, capacity: capacity[step.stage] })) ?? [], maxPeople: jobs?.maxPeople ?? 1, pendingAttempts, at: now };
 }
 
 async function limitedBody(request: Request) {
@@ -77,7 +84,7 @@ async function thumbnail(db: SqliteStore, id: string, make: Thumbnailer): Promis
   }
 }
 
-export function createDataHandler(db: SqliteStore, testMode = false, auth?: PortalAuth, makeThumbnail?: Thumbnailer) {
+export function createDataHandler(db: SqliteStore, testMode = false, auth?: PortalAuth, makeThumbnail?: Thumbnailer, load?: () => JobLoad) {
   return async (request: Request): Promise<Response> => {
     const headers = { "Cache-Control": "no-store" };
     try {
@@ -88,7 +95,12 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
       if (url.pathname === "/api/admin/queue") {
         if (request.method !== "GET") throw new StoreError("Chỉ nhận yêu cầu GET.", 405);
         if (!auth?.session(request, "admin")) throw new StoreError("Hãy đăng nhập tài khoản quản trị.", 401);
-        return Response.json(queueStatus(db), { headers });
+        return Response.json(queueStatus(db, load), { headers });
+      }
+      if (url.pathname === "/api/admin/attempts") {
+        if (request.method !== "GET") throw new StoreError("Chỉ nhận yêu cầu GET.", 405);
+        if (!auth?.session(request, "admin")) throw new StoreError("Hãy đăng nhập tài khoản quản trị.", 401);
+        return Response.json(readAttemptLog(db, AttemptQuerySchema.parse(Object.fromEntries(url.searchParams)), id => load?.().stageOf(id)), { headers });
       }
       if (url.pathname.startsWith("/api/assets/")) {
         if (auth && !auth.session(request, "admin") && !auth.session(request, "employee")) throw new StoreError("Hãy đăng nhập để xem thiệp.", 401);
@@ -180,7 +192,7 @@ export function dataProxy(path: string, testMode = false, credentials?: PortalCr
       return { database, jobs: jobs! };
     };
     const getHandler = () => {
-      const { database, jobs } = open(), data = createDataHandler(database, testMode, auth, makeThumbnail), invitations = createInvitationHandler(jobs, auth);
+      const { database, jobs } = open(), data = createDataHandler(database, testMode, auth, makeThumbnail, () => ({ stageOf: id => jobs.stageOf(id), steps: jobs.load(), maxPeople: jobs.maxJobs, composers: composer.size })), invitations = createInvitationHandler(jobs, auth);
       return (request: Request) => new URL(request.url).pathname.startsWith("/api/invitations/") ? invitations(request) : data(request);
     };
     server.httpServer?.once("close", () => { jobs?.close(); composer.close(); database?.close(); database = undefined; });

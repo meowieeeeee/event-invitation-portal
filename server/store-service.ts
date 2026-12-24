@@ -7,6 +7,7 @@ import { GENERATION_LEASE_MS, MAX_GENERATION_LIMIT, type Employee, type Generati
 import { publishReady } from "../src/activate/publication.ts";
 import { enqueueLedState, advanceLedState, LED_QUEUE_DELAY } from "../src/activate/led-state.ts";
 import { normalizeLocation } from "../src/campaign/locations.ts";
+import { JOB_STAGES } from "../src/campaign/invitation-job.ts";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION } from "../src/campaign/layout.ts";
 import { LIMIT_SETTING, defaultLimit, limitOf, withLimit } from "./generation-limit.ts";
 
@@ -76,6 +77,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
       }
       case "employees/find": return db.all("employees", "AND event_id=? AND code=?", [CAMPAIGN.id, codeOf(String(args.code ?? ""))])[0];
       case "employees/get": { const value = get("employees", args.id); return value?.eventId === CAMPAIGN.id ? withLimit(db, value) : undefined; }
+      case "employees/refund-expired": recover(); return;
       case "employees/recover": recover(testMode && typeof args.now === "number" ? args.now : Date.now()); return;
       case "employees/snapshot": {
         recover(); const value = get("employees", args.id);
@@ -113,7 +115,8 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         if (attempt?.status === "pending") {
           const person = get("employees", attempt.employeeId), now = Date.now();
           if (person) put("employees", { ...person, pending: Math.max(0, person.pending - 1), updatedAt: now });
-          put("attempts", { ...attempt, status: "failed", error: String(args.error).slice(0,500), finishedAt: now });
+          put("attempts", { ...attempt, status: "failed", error: String(args.error).slice(0,500), finishedAt: now,
+            ...(JOB_STAGES.includes(args.stage) ? { failedStage: args.stage } : {}), ...(typeof args.detail === "string" && args.detail ? { detail: args.detail.slice(0,100) } : {}) });
         }
         return;
       }

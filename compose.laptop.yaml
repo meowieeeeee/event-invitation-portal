@@ -4,6 +4,8 @@
 # Thông số ghi cứng ở đây, .env không ghi đè được. Muốn chỉnh thì sửa trực tiếp file này.
 services:
   app:
+    # DNS công cộng: DNS nhà mạng có thể trỏ sai máy chủ giao ảnh của BFL (ECONNREFUSED).
+    dns: ["1.1.1.1", "8.8.8.8"]
     environment:
       # Tách nền local: 8 process (tối đa của code) x 1 luồng, ~0,9 GB RAM/process lúc cao điểm. Tổng luồng vượt số nhân thì chậm đi.
       CUTOUT_WORKERS: "8"

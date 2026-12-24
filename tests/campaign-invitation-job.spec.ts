@@ -68,6 +68,19 @@ test("Hàng chờ đầy hoặc BFL quá tải: đợi rồi làm tiếp, không
   try { s.jobs.start(s.a.id, request(), png); await s.settled(s.a.id); expect(s.jobs.status(s.a.id).state).toBe("done"); expect(calls).toBe(3); }
   finally { s.done(); }
 });
+test("Đếm số người ở từng bước, đúng thứ tự xử lý", async () => {
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; }); let calls = 0;
+  const s = setup({ generate: async (_, onStart) => { if (++calls === 1) onStart?.(); await gate; return new Response(png, { headers: { "Content-Type": "image/png" } }); } });
+  const people = () => Object.fromEntries(s.jobs.load().map(step => [step.stage, step.people]));
+  try {
+    expect(s.jobs.load().map(step => step.stage)).toEqual(["identity", "queued", "portrait", "cutout", "compose"]);
+    s.jobs.start(s.a.id, request(), png); s.jobs.start(s.b.id, request(), png);
+    await expect.poll(people).toEqual({ identity: 0, queued: 1, portrait: 1, cutout: 0, compose: 0 });
+    expect(s.jobs.load(Date.now() + 5_000).find(step => step.stage === "queued")!.longestMs).toBeGreaterThanOrEqual(5_000);
+    release(); await s.settled(s.a.id); await s.settled(s.b.id);
+    expect(Object.values(people())).toEqual([0, 0, 0, 0, 0]);
+  } finally { release(); s.done(); }
+});
 test("Hết hạn mức BFL thì báo ngay, không thử mãi", async () => {
   let calls = 0; const s = setup({ generate: async () => { calls++; return Response.json({ error: "hết hạn mức", code: "PROVIDER_QUOTA" }, { status: 429 }); } });
   try { s.jobs.start(s.a.id, request(), png); await s.settled(s.a.id); expect(s.jobs.status(s.a.id).state).toBe("failed"); expect(calls).toBe(1); } finally { s.done(); }
