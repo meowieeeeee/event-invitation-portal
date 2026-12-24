@@ -68,6 +68,26 @@ test("Hàng chờ đầy hoặc BFL quá tải: đợi rồi làm tiếp, không
   try { s.jobs.start(s.a.id, request(), png); await s.settled(s.a.id); expect(s.jobs.status(s.a.id).state).toBe("done"); expect(calls).toBe(3); }
   finally { s.done(); }
 });
+test("Tách nền trả luôn tọa độ mặt thì không phân tích lại; thời gian từng đoạn được lưu", async () => {
+  const modes: string[] = [], cards: string[] = []; let used: unknown;
+  const s = setup({
+    cutout: async (_, mode) => { modes.push(mode); return { bytes: png, elapsedMs: 1, face, count: 1 }; },
+    generate: async (_, onStart) => { await new Promise(resolve => setTimeout(resolve, 60)); onStart?.(); await new Promise(resolve => setTimeout(resolve, 80)); return new Response(png, { headers: { "Content-Type": "image/png", "Server-Timing": "draw;dur=60, download;dur=20" } }); },
+    composer: { card: async request => { used = request.face; return png; }, referencesFor: async () => ({ shirt: png, pose: png, hand: png }) }, onCard: id => cards.push(id),
+  });
+  try {
+    const sent = request(); s.jobs.start(s.a.id, sent, png, 1_234); await s.settled(s.a.id);
+    expect(modes).toEqual(["identity", "cutout"]); expect(used).toEqual(face);
+    expect(cards).toEqual([storeService(s.db, "invitations/get", { id: s.person(s.a.id).selectedId }).preview.$asset]);
+    const { timings } = s.db.get("attempts", sent.requestId); expect(timings).toMatchObject({ upload: 1_234, download: 20 });
+    expect(timings.queued).toBeGreaterThanOrEqual(50); expect(timings.queued).toBeLessThan(120); expect(timings.draw).toBeGreaterThanOrEqual(50); expect(timings.draw).toBeLessThan(120);
+  } finally { s.done(); }
+});
+test("Tách nền không tìm thấy mặt: vẫn ghép, không phân tích thêm lần nữa", async () => {
+  const modes: string[] = [];
+  const s = setup({ cutout: async (_, mode) => { modes.push(mode); return { bytes: png, elapsedMs: 1, face: mode === "identity" ? face : null, count: 1 }; } });
+  try { s.jobs.start(s.a.id, request(), png); await s.settled(s.a.id); expect(s.jobs.status(s.a.id).state).toBe("done"); expect(modes).toEqual(["identity", "cutout"]); } finally { s.done(); }
+});
 test("Đếm số người ở từng bước, đúng thứ tự xử lý", async () => {
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; }); let calls = 0;
   const s = setup({ generate: async (_, onStart) => { if (++calls === 1) onStart?.(); await gate; return new Response(png, { headers: { "Content-Type": "image/png" } }); } });

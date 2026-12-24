@@ -11,14 +11,16 @@ const get = (handle: (request: Request) => Promise<Response>, id: string) => han
 test("Ảnh xem trước: tạo một lần, lưu cạnh ảnh gốc, xóa cùng ảnh gốc", async () => {
   const folder = mkdtempSync(join(tmpdir(), "thumb-")), db = new SqliteStore(join(folder, "db.sqlite"), { imageDir: join(folder, "images") });
   try {
-    const { $asset: id } = db.asset(png, "image/png"); let made = 0;
-    const handle = createDataHandler(db, false, undefined, async () => { made++; return jpeg; });
+    const { $asset: id } = db.asset(png, "image/png"); let made = 0; const sizes: string[] = [];
+    const handle = createDataHandler(db, false, undefined, async (_id, _bytes, size) => { made++; sizes.push(size); return jpeg; });
     for (let i = 0; i < 2; i++) {
       const response = await get(handle, id);
       expect(response.headers.get("content-type")).toBe("image/jpeg");
       expect(Buffer.from(await response.arrayBuffer())).toEqual(jpeg);
     }
     expect(made).toBe(1);
+    expect((await handle(new Request(`http://test.local/api/assets/${id}/preview`))).headers.get("content-type")).toBe("image/jpeg"); expect(sizes).toEqual(["thumbnail", "preview"]);
+    expect((await handle(new Request(`http://test.local/api/assets/${id}/other`))).status).toBe(404);
     const shard = join(folder, "images", id.slice(0, 2));
     expect(existsSync(join(shard, `${id}.thumb.jpg`))).toBe(true);
     db.transaction(() => db.removeUnusedAssets([id]));

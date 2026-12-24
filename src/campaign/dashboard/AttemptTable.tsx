@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { portal } from "../api";
 import { ATTEMPT_FILTERS, type AttemptFilter, type AttemptRow } from "../attempt-log";
+import type { TimingKey } from "../invitation-job";
 import { STAGE_TITLES } from "../queue-status";
 import { usePolled } from "../usePolled";
 import { formatDuration, formatTime } from "./format";
@@ -20,6 +21,8 @@ function StatusText({ row }: { row: AttemptRow }) {
     {FILTER_TEXT[row.status]}{row.status !== "succeeded" && step && <small>{row.status === "failed" ? `Ở bước ${step}` : step}</small>}
   </span>;
 }
+const TIMING_TEXT: Record<TimingKey, string> = { upload: "nhận ảnh", identity: "kiểm tra ảnh", queued: "chờ lượt AI", draw: "AI vẽ", download: "tải ảnh từ BFL", cutout: "tách nền", compose: "ghép thư mời" };
+const TimeText = ({ row }: { row: AttemptRow }) => <>{formatDuration(row.durationMs)}{row.slowest && row.slowest.ms >= 1000 && <small>Lâu nhất: {TIMING_TEXT[row.slowest.key]} {formatDuration(row.slowest.ms)}</small>}</>;
 const Reason = ({ row }: { row: AttemptRow }) => row.status === "failed"
   ? <>{row.error || "Không rõ lý do"}{row.detail && <code>{row.detail}</code>}</> : <span className="dashboard-missing">—</span>;
 
@@ -44,13 +47,13 @@ export function AttemptTable() {
           <td><strong>{row.name}</strong><small>{row.code}</small></td>
           <td>{formatTime(row.createdAt)}</td>
           <td><StatusText row={row} /></td>
-          <td>{formatDuration(row.durationMs)}</td>
+          <td><TimeText row={row} /></td>
           <td className="dashboard-attempt-reason"><Reason row={row} /></td>
         </tr>)}</tbody>
       </table></div>
       <ul className="dashboard-cards dashboard-attempt-cards">{rows.map(row => <li key={row.id}>
         <div className="dashboard-card-top"><div><strong>{row.name}</strong><small>{row.code}</small></div><StatusText row={row} /></div>
-        <p className="dashboard-card-facts"><span>{formatTime(row.createdAt)}</span><span>{formatDuration(row.durationMs)}</span></p>
+        <p className="dashboard-card-facts"><span>{formatTime(row.createdAt)}</span><span><TimeText row={row} /></span></p>
         {row.status === "failed" && <p className="dashboard-attempt-reason"><Reason row={row} /></p>}
       </li>)}</ul>
     </>}

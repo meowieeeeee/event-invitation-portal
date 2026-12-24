@@ -7,7 +7,8 @@ export class CutoutError extends Error {
   constructor(message: string, public status = 503) { super(message); }
 }
 export type FaceBounds = { x: number; y: number; width: number; height: number };
-/** `face`: where the face is. `identity`: also returns the head crop sent to the AI, as PNG bytes. */
+const isPng = (bytes: Uint8Array) => bytes.length >= 24 && Buffer.from(bytes.subarray(0, 8)).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+/** `cutout`: the cut-out PNG and where its face is. `face`: where the face is. `identity`: also returns the head crop sent to the AI, as PNG bytes. */
 export type CutoutMode = "cutout" | "face" | "identity";
 export type Cutout = { bytes: Uint8Array; elapsedMs: number; face?: FaceBounds | null; count?: number };
 export class CutoutWorker {
@@ -78,16 +79,14 @@ export class CutoutWorker {
           if (value.error) {
             pending.reject(new CutoutError(value.error === "NOT_READY" ? "Chưa cài đủ model tách nền. Chạy npm run setup:cutout trên máy chủ rồi thử lại." : value.error === "INVALID_IMAGE" ? "Ảnh tách nền không hợp lệ hoặc quá lớn." : value.error === "EMPTY_MASK" ? "Chưa nhận diện được chủ thể để tách nền. Lượt tạo không bị trừ." : "Bộ tách nền chưa xử lý được ảnh. Lượt tạo không bị trừ.", value.error === "INVALID_IMAGE" ? 400 : 503));
           } else if ("face" in value) {
-            const face = value.face;
+            const { face } = value, image = value.png ?? value.identity;
             if (face !== null && (![face.x, face.y, face.width, face.height].every(n => Number.isFinite(n) && n >= 0 && n <= 1) || face.width <= 0 || face.height <= 0)) throw new Error("Invalid face bounds");
-            pending.resolve({ bytes: typeof value.identity === "string" ? Buffer.from(value.identity, "base64") : new Uint8Array(), face, count: value.count, elapsedMs: Number(value.elapsedMs) || 0 });
+            const bytes = typeof image === "string" ? Buffer.from(image, "base64") : new Uint8Array();
+            if (value.png !== undefined && !isPng(bytes)) { pending.reject(new CutoutError("Bộ tách nền trả ảnh không hợp lệ.", 502)); continue; }
+            pending.resolve({ bytes, face, count: value.count, elapsedMs: Number(value.elapsedMs) || 0 });
           } else if (value.ready === true) {
             pending.resolve({ bytes: new Uint8Array(), elapsedMs: 0 });
-          } else {
-            const bytes = Buffer.from(value.png, "base64");
-            if (bytes.length < 24 || !bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) { pending.reject(new CutoutError("Bộ tách nền trả ảnh không hợp lệ.", 502)); continue; }
-            pending.resolve({ bytes, elapsedMs: Number(value.elapsedMs) || 0 });
-          }
+          } else throw new Error("Invalid worker response");
         } catch {
           const error = new CutoutError("Bộ tách nền trả phản hồi không hợp lệ.", 502);
           clearTimeout(pending.timer); pending.reject(error); this.reset(error);

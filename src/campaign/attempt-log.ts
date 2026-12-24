@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { JOB_STAGES } from "./invitation-job.ts";
+import { JOB_STAGES, TIMING_KEYS } from "./invitation-job.ts";
 
 export const ATTEMPT_FILTERS = ["all", "running", "failed", "succeeded"] as const;
 export type AttemptFilter = (typeof ATTEMPT_FILTERS)[number];
@@ -23,6 +23,8 @@ export const AttemptRowSchema = z.object({
   /** Current step while running, or the step that failed. Unknown for attempts made before steps were recorded. */
   stage: z.enum(JOB_STAGES).optional(),
   error: z.string().optional(),
+  /** Step that took the longest. */
+  slowest: z.object({ key: z.enum(TIMING_KEYS), ms: z.number() }).optional(),
   /** Short technical reason, e.g. ECONNREFUSED or HTTP 500. */
   detail: z.string().optional(),
 });

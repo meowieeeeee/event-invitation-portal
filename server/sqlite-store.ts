@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import type { SmallSize } from "./thumbnail.ts";
 
 export type StoreName = "employees" | "attempts" | "invitations" | "imports" | "settings" | "archive";
 export type AssetRef = { $asset: string; type: string; size: number };
@@ -113,7 +114,7 @@ export class SqliteStore {
       if (used.get(id)) continue;
       const path = select.get(id)?.path;
       remove.run(id);
-      if (path && this.imageDir) this.discarded.push(join(this.imageDir, String(path)), this.thumbnailPath(id)!);
+      if (path && this.imageDir) this.discarded.push(join(this.imageDir, String(path)), this.smallPath(id, "thumbnail")!, this.smallPath(id, "preview")!);
     }
   }
   assetIds(): string[] { return this.db.prepare("SELECT id FROM assets").all().map(row => String(row.id)); }
@@ -130,13 +131,13 @@ export class SqliteStore {
     return existsSync(file) ? { type: String(row.type), size: Number(row.size), file } : undefined;
   }
   /** Small preview next to the original file; derived, so it can be deleted at any time. */
-  private thumbnailPath(id: string) { return this.imageDir ? join(this.imageDir, id.slice(0, 2), `${id}.thumb.jpg`) : undefined; }
-  readThumbnail(id: string): Uint8Array | undefined {
-    const file = this.thumbnailPath(id);
+  private smallPath(id: string, size: SmallSize) { return this.imageDir ? join(this.imageDir, id.slice(0, 2), `${id}.${size === "thumbnail" ? "thumb" : size}.jpg`) : undefined; }
+  readSmall(id: string, size: SmallSize): Uint8Array | undefined {
+    const file = this.smallPath(id, size);
     return file && existsSync(file) ? readFileSync(file) : undefined;
   }
-  saveThumbnail(id: string, bytes: Uint8Array) {
-    const file = this.thumbnailPath(id);
+  saveSmall(id: string, size: SmallSize, bytes: Uint8Array) {
+    const file = this.smallPath(id, size);
     if (!file || !this.assetInfo(id)) return; // Deleted while the preview was being made.
     const temp = `${file}.${randomUUID()}.tmp`;
     try { writeFileSync(temp, bytes, { mode: 0o640 }); renameSync(temp, file); }

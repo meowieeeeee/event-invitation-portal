@@ -4,7 +4,8 @@ import sys
 
 from PIL import Image, ImageOps
 
-SIZE = (360, 640)
+SIZES = {"thumbnail": (360, 640), "preview": (720, 1280)}
+SIZE = SIZES[sys.argv[1]]
 
 raw = sys.stdin.buffer.read(20 * 1024 * 1024 + 1)
 with Image.open(io.BytesIO(raw)) as opened:

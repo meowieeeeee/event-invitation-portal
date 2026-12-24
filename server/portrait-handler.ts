@@ -232,6 +232,7 @@ export function createPortraitHandler(
       if (url.protocol !== "https:" || url.username || url.password || url.port || !allowed) throw new Error("Invalid provider URL");
       return url;
     };
+    const submittedAt = Date.now();
     try {
       let submitted: Response;
       for (let attempt = 0; ; attempt++) {
@@ -276,6 +277,7 @@ export function createPortraitHandler(
         if (["Request Moderated", "Content Moderated"].includes(result?.status))
           return json("BFL đã chặn yêu cầu hoặc kết quả bằng bộ lọc nội dung. Hãy chọn ảnh khác hoặc điều chỉnh mô tả.", 422, { code: "PORTRAIT_OUTPUT_FLAGGED" });
         if (result?.status === "Ready") {
+          const readyAt = Date.now();
           const imageURL = trustedURL(result.result?.sample, false);
           const response = await patient("download", imageURL, {});
           if (!response.ok) return providerError(response.status);
@@ -294,7 +296,7 @@ export function createPortraitHandler(
           const png = image[0] === 137 && image[1] === 80 && image[2] === 78 && image[3] === 71;
           const jpg = image[0] === 255 && image[1] === 216 && image[2] === 255;
           if (!png && !jpg) return json("BFL không trả ảnh JPG/PNG hợp lệ.", 502);
-          return new Response(image, { headers: { "Content-Type": png ? "image/png" : "image/jpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+          return new Response(image, { headers: { "Content-Type": png ? "image/png" : "image/jpeg", "Server-Timing": `draw;dur=${readyAt - submittedAt}, download;dur=${Date.now() - readyAt}`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
         }
         if (!["Pending", "Reasoning", "Generating"].includes(result?.status))
           return json("BFL chưa tạo được ảnh hợp lệ. Hãy thử lại.", 502);
@@ -313,7 +315,7 @@ export function createPortraitHandler(
 async function logged(work: Promise<Response>): Promise<Response> {
   const started = Date.now(), response = await work, ok = response.ok;
   const details: Record<string, unknown> = ok ? {} : await response.clone().json().catch(() => ({}));
-  console[ok ? "log" : "warn"](JSON.stringify({ time: new Date().toISOString(), level: ok ? "info" : "warn", message: ok ? "Đã tạo chân dung" : "Tạo chân dung lỗi", status: response.status, ms: Date.now() - started,
+  console[ok ? "log" : "warn"](JSON.stringify({ time: new Date().toISOString(), level: ok ? "info" : "warn", message: ok ? "Đã tạo chân dung" : "Tạo chân dung lỗi", status: response.status, ms: Date.now() - started, ...(ok ? { timing: response.headers.get("server-timing") ?? undefined } : {}),
     ...(ok ? {} : { error: details.error, code: details.code, upstreamStatus: details.upstreamStatus, networkCode: details.networkCode }) }));
   return response;
 }

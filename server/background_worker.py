@@ -67,7 +67,8 @@ def cutout(raw, session):
     result = Image.fromarray(rgba)
     output = io.BytesIO()
     result.save(output, format="PNG")
-    return output.getvalue()
+    # The card needs the face position of this very image: find it here instead of decoding the PNG again.
+    return output.getvalue(), find_face(result.convert("RGB"))
 
 _face_detector = None
 
@@ -102,18 +103,22 @@ def identity_png(raw, face):
     return output.getvalue()
 
 def face_bounds(raw):
+    from PIL import Image, ImageOps
+    with Image.open(io.BytesIO(raw)) as opened:
+        if opened.format not in PHOTO_FORMATS or opened.width * opened.height > 40_000_000:
+            raise ValueError("INVALID_IMAGE")
+        image = ImageOps.exif_transpose(opened).convert("RGB")
+    return find_face(image)
+
+def find_face(image):
     """Local YuNet face + five-landmark detection, not identity recognition.
 
     Reject objects, ambiguous groups and implausible landmark geometry. Never
     fall back to the old LBP candidate that can mistake a patterned vase for a face.
     """
-    from PIL import Image, ImageOps
+    from PIL import Image
     import numpy as np
     import cv2
-    with Image.open(io.BytesIO(raw)) as opened:
-        if opened.format not in PHOTO_FORMATS or opened.width * opened.height > 40_000_000:
-            raise ValueError("INVALID_IMAGE")
-        image = ImageOps.exif_transpose(opened).convert("RGB")
     image.thumbnail((800, 800), Image.Resampling.LANCZOS)
     detector = face_detector()
     detector.setInputSize(image.size)
@@ -170,8 +175,8 @@ if __name__ == "__main__":
                 continue
             if session is None:
                 session = load_session()
-            output = cutout(raw, session)
-            response = {"id": request_id, "png": base64.b64encode(output).decode("ascii"), "elapsedMs": round((time.perf_counter() - started) * 1000)}
+            output, found = cutout(raw, session)
+            response = {"id": request_id, **found, "png": base64.b64encode(output).decode("ascii"), "elapsedMs": round((time.perf_counter() - started) * 1000)}
         except (ImportError, FileNotFoundError):
             response = {"id": request_id, "error": "NOT_READY"}
         except OSError:

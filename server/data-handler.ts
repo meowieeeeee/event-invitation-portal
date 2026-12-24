@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { SqliteStore, StoreError } from "./sqlite-store.ts";
 import { storeService } from "./store-service.ts";
 import { PortalAuth, type PortalCredentials } from "./portal-auth.ts";
-import { createThumbnailer, type Thumbnailer } from "./thumbnail.ts";
+import { createThumbnailer, type SmallSize, type Thumbnailer } from "./thumbnail.ts";
 import { requestOrigin } from "./request-url.ts";
 import { AttemptQuerySchema } from "../src/campaign/attempt-log.ts";
 import { readAttemptLog } from "./attempt-log.ts";
@@ -69,14 +69,14 @@ async function decode(value: any, form: FormData | undefined, db: SqliteStore, u
   return object;
 }
 
-/** Small JPEG preview, made on first request and kept on disk. Undefined when it cannot be made. */
-async function thumbnail(db: SqliteStore, id: string, make: Thumbnailer): Promise<Uint8Array | undefined> {
+/** Small JPEG copy, made on first request and kept on disk. Undefined when it cannot be made. */
+async function smallImage(db: SqliteStore, id: string, size: SmallSize, make: Thumbnailer): Promise<Uint8Array | undefined> {
   try {
-    const saved = db.readThumbnail(id); if (saved) return saved;
+    const saved = db.readSmall(id, size); if (saved) return saved;
     const asset = db.getAsset(id);
     if (!asset || !String(asset.type).startsWith("image/")) return undefined;
-    const small = await make(id, asset.bytes as Uint8Array);
-    db.saveThumbnail(id, small);
+    const small = await make(id, asset.bytes as Uint8Array, size);
+    db.saveSmall(id, size, small);
     return small;
   } catch (error) {
     console.warn(JSON.stringify({ time: new Date().toISOString(), level: "warn", message: "Không tạo được ảnh xem trước", asset: id, error: error instanceof Error ? error.message : "Unknown error" }));
@@ -105,10 +105,10 @@ export function createDataHandler(db: SqliteStore, testMode = false, auth?: Port
       if (url.pathname.startsWith("/api/assets/")) {
         if (auth && !auth.session(request, "admin") && !auth.session(request, "employee")) throw new StoreError("Hãy đăng nhập để xem thiệp.", 401);
         if (!["GET", "HEAD"].includes(request.method)) throw new StoreError("Chỉ nhận yêu cầu GET.", 405);
-        const [, id, small] = /^\/api\/assets\/([a-f0-9]{64})(\/thumbnail)?$/.exec(url.pathname) ?? [];
+        const [, id, small] = /^\/api\/assets\/([a-f0-9]{64})(?:\/(thumbnail|preview))?$/.exec(url.pathname) ?? [];
         if (!id) throw new StoreError("Không tìm thấy ảnh.", 404);
         if (small && makeThumbnail) {
-          const bytes = await thumbnail(db, id, makeThumbnail);
+          const bytes = await smallImage(db, id, small as SmallSize, makeThumbnail);
           if (bytes) return new Response(request.method === "HEAD" ? null : new Uint8Array(bytes), { headers: { "Content-Type": "image/jpeg", "Content-Length": String(bytes.length), "Cache-Control": "private, max-age=86400, immutable", "X-Content-Type-Options": "nosniff" } });
         }
         const file = db.assetFile(id), asset = file ?? db.getAsset(id);
@@ -186,7 +186,10 @@ export function dataProxy(path: string, testMode = false, credentials?: PortalCr
     const open = () => {
       if (!database) {
         database = new SqliteStore(path, { imageDir });
-        jobs = new InvitationJobs(database, { composer, cutout: service("cutout"), generate: service("generate") });
+        const store = database;
+        jobs = new InvitationJobs(store, { composer, cutout: service("cutout"), generate: service("generate"),
+          // Ready before the guest and the dashboard ask for them.
+          onCard: id => { for (const size of ["preview", "thumbnail"] as const) void smallImage(store, id, size, makeThumbnail); } });
         jobs.recover();
       }
       return { database, jobs: jobs! };

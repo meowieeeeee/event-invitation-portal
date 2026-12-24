@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CampaignNotice, toNotice, type Notice } from "./CampaignNotice";
 import { ArrowDown, Download, Eye, LoaderCircle, LogOut, RefreshCw, SunMedium, UserRound } from "lucide-react";
 import { compactPhoto, MAX_PORTRAIT_SIZE, validateImage } from "../activate/images";
-import { ImagePreview } from "../activate/ImagePreview";
+import { SavedImagePreview } from "../activate/ImagePreview";
 import type { Employee } from "../activate/employees/types";
 import { GENERATION_LIMIT } from "../activate/employees/types";
 import { portal } from "./api";
@@ -19,6 +19,7 @@ import { uuid } from "../activate/uuid";
 import type { InvitationCard, InvitationThumbnail } from "./saved-card";
 import { RecipientGallery } from "./RecipientGallery";
 import { canSaveToPhotos, saveInvitation } from "./save-invitation";
+import { useFullImage, type FullImage } from "./useFullImage";
 import "./campaign.css";
 
 export function CampaignFrame({ children, login = false }: { children: ReactNode; login?: boolean }) {
@@ -42,6 +43,14 @@ const STAGE_TEXT: Record<RunningJob["stage"], string> = {
 /** A short wait is not worth a queue notice. */
 const QUEUE_NOTICE_MS = 4_000;
 
+/** The card is on screen at once; its full PNG arrives in the background and unlocks this button. */
+function SaveButton({ full, filename, disabled }: { full: FullImage; filename: string; disabled: boolean }) {
+  const { blob, percent, failed, retry } = full;
+  if (failed) return <button type="button" className="campaign-download" onClick={retry}><RefreshCw size={18} />Thử tải lại</button>;
+  if (!blob) return <button type="button" className="campaign-download" disabled aria-busy="true"><LoaderCircle size={18} className="spin" />{percent === undefined ? "Đang tải ảnh…" : `Đang tải ảnh ${percent}%`}</button>;
+  return <button type="button" className="campaign-download" disabled={disabled} onClick={() => void saveInvitation(blob, filename)}><Download size={18} />Tải thư mời</button>;
+}
+
 export default function Recipient() {
   const [employee, setEmployee] = useState<Employee>();
   const [checkingSession, setCheckingSession] = useState(true), [signingIn, setSigningIn] = useState(false);
@@ -51,6 +60,7 @@ export default function Recipient() {
   const [pose, setPose] = useState<GenerationPose>("stronger"), [location, setLocation] = useState<EventLocation>();
   const [original, setOriginal] = useState<Blob>(), [fileName, setFileName] = useState("");
   const [card, setCard] = useState<InvitationCard>(), [showResult, setShowResult] = useState(false);
+  const full = useFullImage(showResult ? card?.full : undefined);
   const [busy, setBusy] = useState(false), [checkingImage, setCheckingImage] = useState(false);
   const [choosing, setChoosing] = useState(false), [opening, setOpening] = useState(false);
   const [error, setError] = useState<Notice>(), [status, setStatus] = useState("");
@@ -187,13 +197,13 @@ export default function Recipient() {
   if (showResult && card) return <main className="campaign-screen campaign-result-screen"><section className="campaign-result">
     <h1 className="visually-hidden">Thư mời của {card.name}</h1>
     {/* One screen: centered preview, strip of generated cards, download, then logout. */}
-    <div className="campaign-result-preview"><ImagePreview blob={card.image} alt={`Thư mời ${card.name}${card.location ? ` · ${LOCATIONS[card.location].label}` : ""}`} /></div>
+    <div className="campaign-result-preview"><SavedImagePreview key={card.id} thumbnail={card.preview} full={full.url ?? card.preview} alt={`Thư mời ${card.name}${card.location ? ` · ${LOCATIONS[card.location].label}` : ""}`} /></div>
     <GenerationQuota className="campaign-quota-result" limit={limit} generated={employee.generated} pending={employee.pending} />
     <RecipientGallery employee={employee} choosing={choosing} onChoose={image => void choose(image)} />
     <div className="campaign-result-actions">{choosing && <CampaignNotice busy notice={{ tone: "info", text: "Đang đổi thư mời…" }} />}
       <div className="campaign-result-buttons">
         {remaining > 0 && <button className="campaign-download" disabled={choosing} onClick={createAnother}><RefreshCw size={18} />Tạo lại ảnh</button>}
-        <button className="campaign-download" disabled={choosing} onClick={() => void saveInvitation(card.image, `thu-moi-${employee.code}.png`)}><Download size={18} />Tải thư mời</button>
+        <SaveButton full={full} filename={`thu-moi-${employee.code}.png`} disabled={choosing} />
       </div>
       {toPhotos && <p className="campaign-save-hint">Chọn <strong>“Lưu hình ảnh”</strong> để lưu thư mời vào ứng dụng Ảnh.</p>}
       {error && <CampaignNotice notice={error} />}

@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { ImageBlob } from "./ui";
 import "./image-preview.css";
 
-/** Shows a small server-made preview; the full image is fetched only when it is opened. */
+/** Shows a small server-made preview; `full` is loaded only when it is opened. */
 export function SavedImagePreview({ thumbnail, full, alt }: { thumbnail: string; full: string; alt: string }) {
   const [open, setOpen] = useState(false);
   return <>

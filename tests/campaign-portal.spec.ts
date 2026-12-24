@@ -410,3 +410,22 @@ test("Tải lại trang giữa lúc đang tạo: máy chủ vẫn làm tiếp v�
     expect(person.generated).toBe(1); expect(person.pending).toBe(0); expect(person.selectedId).toBeTruthy();
   } finally { await context.close(); }
 });
+
+test("Mạng chậm: thư mời hiện ngay bằng ảnh nhẹ, nút tải mở khi ảnh gốc về; tải hỏng thì thử lại được", async ({ page, browser }) => {
+  await admin(page); await importSample(page);
+  const context = await browser.newContext();
+  try {
+    const guest = await context.newPage(); await employee(guest, "ML005");
+    let release!: () => void, broken = true; const gate = new Promise<void>(resolve => { release = resolve; });
+    await guest.route(/\/api\/assets\/[a-f0-9]{64}$/, async route => { await gate; return broken ? route.abort() : route.continue(); });
+    await guest.getByLabel("Ảnh của bạn", { exact: true }).setInputFiles("public/demo/portrait-2.png");
+    await guest.getByRole("button", { name: "Nhận thư mời", exact: true }).click();
+    const image = guest.locator(".campaign-result-preview img");
+    await expect(image).toHaveAttribute("src", /\/preview$/); await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(720);
+    await expect(guest.getByRole("button", { name: /^Đang tải ảnh/ })).toBeDisabled(); await expect(guest.getByRole("button", { name: "Tải thư mời", exact: true })).toHaveCount(0);
+    release(); const again = guest.getByRole("button", { name: "Thử tải lại", exact: true }); await expect(again).toBeVisible({ timeout: 20_000 });
+    broken = false; await again.click();
+    const download = guest.waitForEvent("download"); await guest.getByRole("button", { name: "Tải thư mời", exact: true }).click();
+    const file = await readFile((await (await download).path())!); expect([file.readUInt32BE(16), file.readUInt32BE(20)]).toEqual([1080, 1920]);
+  } finally { await context.close(); }
+});

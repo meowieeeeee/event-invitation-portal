@@ -4,7 +4,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { CAMPAIGN, MODELS, type GenerationPose } from "../src/activate/types.ts";
 import { PORTRAIT_MATTE_VERSION } from "../src/activate/matte-version.ts";
 import type { Employee, GenerationAttempt } from "../src/activate/employees/types.ts";
-import { JOB_STAGES, JobRequestSchema, MAX_JOB_PHOTO, type JobRequest, type JobStatus, type RunningJob } from "../src/campaign/invitation-job.ts";
+import { JOB_STAGES, JobRequestSchema, MAX_JOB_PHOTO, type JobRequest, type JobStatus, type RunningJob, type TimingKey, type Timings } from "../src/campaign/invitation-job.ts";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION } from "../src/campaign/layout.ts";
 import { eventPortraitPrompt } from "../src/campaign/prompt.ts";
 import { BusyError } from "./concurrency.ts";
@@ -30,7 +30,10 @@ export type JobOptions = {
   /** How long a finished job can still be asked about. */
   keepMs?: number;
 };
-type Parts = Pick<Services, "cutout" | "generate"> & { composer: Pick<Composer, "card" | "referencesFor"> };
+type Parts = Pick<Services, "cutout" | "generate"> & {
+  /** Called with the asset id of every finished card. */
+  onCard?: (id: string) => void;
+  composer: Pick<Composer, "card" | "referencesFor"> };
 const RETRYABLE = new Set(["QUEUE_FULL", "QUEUE_TIMEOUT", "PROVIDER_BUSY"]);
 const RESTARTED = "Máy chủ vừa khởi động lại nên lượt tạo bị dừng. Lượt đã được hoàn lại, hãy thử lại.";
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms).unref(); });
@@ -66,7 +69,7 @@ export class InvitationJobs {
     });
   }
   /** Reserves the attempt and starts working. Sending the same request again only returns its status. */
-  start(employeeId: string, request: JobRequest, photo: Uint8Array): JobStatus {
+  start(employeeId: string, request: JobRequest, photo: Uint8Array, uploadMs = 0): JobStatus {
     const current = this.jobs.get(employeeId);
     if (current?.id === request.requestId) return this.status(employeeId);
     this.forgetOld();
@@ -76,7 +79,7 @@ export class InvitationJobs {
     if (reserved.reused) throw new StoreError("Lượt này đã kết thúc. Hãy bấm Nhận thư mời để tạo lại.", 409);
     const job: Job = { id: request.requestId, attempt: reserved.attempt, stageAt: Date.now(), status: { state: "running", id: request.requestId, stage: "identity", stageMs: 0 } };
     this.jobs.set(employeeId, job);
-    void this.run(job, reserved.employee, request.pose, photo);
+    void this.run(job, reserved.employee, request.pose, photo, { upload: uploadMs });
     return job.status;
   }
   private forgetOld(now = Date.now()) {
@@ -85,57 +88,64 @@ export class InvitationJobs {
   private stage(job: Job, stage: RunningJob["stage"]) {
     job.status = { state: "running", id: job.id, stage, stageMs: 0 }; job.stageAt = Date.now();
   }
-  private async run(job: Job, person: Employee, pose: GenerationPose, photo: Uint8Array) {
-    const started = Date.now(), timings: Record<string, number> = {};
+  private async run(job: Job, person: Employee, pose: GenerationPose, photo: Uint8Array, timings: Timings) {
+    const started = Date.now();
     const renew = setInterval(() => {
       try { storeService(this.db, "attempts/renew", { id: job.attempt.id }); } catch (error) { this.log("warn", "Không gia hạn được lượt tạo", { attempt: job.attempt.id, error: String(error) }); }
     }, this.options.renewMs);
-    const timed = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
-      const from = Date.now(); try { return await work(); } finally { timings[name] = Date.now() - from; }
-    };
     try {
-      await this.make(job, person, pose, photo, timed);
+      await this.make(job, person, pose, photo, timings);
       job.status = { state: "done", id: job.id, invitationId: job.attempt.invitationId };
-      this.log("info", "Đã tạo thư mời", { attempt: job.attempt.id, ms: Date.now() - started, ...timings });
+      this.log("info", "Đã tạo thư mời", { attempt: job.attempt.id, ms: Date.now() - started, timings });
     } catch (error) {
       const message = error instanceof JobError || error instanceof CutoutError || error instanceof StoreError ? error.message : "Chưa tạo được thư mời. Hãy thử lại; lượt tạo không bị trừ.";
       if (!this.closed) {
-        try { storeService(this.db, "attempts/fail", { id: job.attempt.id, error: message, stage: job.status.state === "running" ? job.status.stage : undefined, detail: error instanceof JobError ? error.detail : undefined }); } catch (cause) { this.log("error", "Không hoàn được lượt tạo", { attempt: job.attempt.id, error: String(cause) }); }
+        try { storeService(this.db, "attempts/fail", { id: job.attempt.id, error: message, stage: job.status.state === "running" ? job.status.stage : undefined, detail: error instanceof JobError ? error.detail : undefined, timings }); } catch (cause) { this.log("error", "Không hoàn được lượt tạo", { attempt: job.attempt.id, error: String(cause) }); }
       }
       job.status = { state: "failed", id: job.id, error: message };
-      this.log("warn", "Tạo thư mời lỗi", { attempt: job.attempt.id, ms: Date.now() - started, ...timings, error: error instanceof Error ? error.message : String(error) });
+      this.log("warn", "Tạo thư mời lỗi", { attempt: job.attempt.id, ms: Date.now() - started, timings, error: error instanceof Error ? error.message : String(error) });
     } finally { clearInterval(renew); job.endedAt = Date.now(); }
   }
-  private async make(job: Job, person: Employee, pose: GenerationPose, photo: Uint8Array, timed: <T>(name: string, work: () => Promise<T>) => Promise<T>) {
+  private async make(job: Job, person: Employee, pose: GenerationPose, photo: Uint8Array, timings: Timings) {
+    const add = (key: TimingKey, ms: number) => { timings[key] = (timings[key] ?? 0) + Math.round(ms); };
+    const timed = async <T>(key: TimingKey, work: () => Promise<T>): Promise<T> => { const from = Date.now(); try { return await work(); } finally { add(key, Date.now() - from); } };
     const { cutout, generate, composer } = this.parts, png = (bytes: Uint8Array) => new Blob([new Uint8Array(bytes)], { type: "image/png" });
-    const [found, references] = await timed("identityMs", () => Promise.all([this.patiently(() => cutout(photo, "identity")), composer.referencesFor(pose)]));
+    const [found, references] = await timed("identity", () => Promise.all([this.patiently(() => cutout(photo, "identity")), composer.referencesFor(pose)]));
     if (!found.face) throw new JobError((found.count ?? 0) > 1 ? "Ảnh có nhiều khuôn mặt. Hãy chọn ảnh chỉ có bạn; lượt tạo không bị trừ." : "Chưa nhìn rõ khuôn mặt. Hãy chọn ảnh chính diện, đủ sáng; lượt tạo không bị trừ.");
     const identity = found.bytes, seed = randomInt(2 ** 32);
 
     this.stage(job, "queued");
-    const source = await timed("portraitMs", () => this.patiently(async () => {
+    // Waiting covers full queues, a busy provider and the pauses in between; drawing only the time at the AI.
+    const asked = Date.now(); let atProvider = 0;
+    const source = await this.patiently(async () => {
       const form = new FormData();
       form.set("model", MODELS.flux31Fast); form.set("seed", String(seed)); form.set("prompt", eventPortraitPrompt(pose));
       form.set("input_image_0", png(identity), "identity.png"); form.set("input_image_1", png(references.shirt), "manulife-shirt.png");
       form.set("input_image_2", png(references.pose), `${pose}.png`); form.set("input_image_3", png(references.hand), `${pose}-hand-detail.png`);
-      const response = await generate(new Request("http://localhost/api/portrait/generate", { method: "POST", body: form }), () => this.stage(job, "portrait"));
+      let begun = Date.now();
+      const response = await generate(new Request("http://localhost/api/portrait/generate", { method: "POST", body: form }), () => { begun = Date.now(); this.stage(job, "portrait"); });
+      const spent = Date.now() - begun, download = Number(/download;dur=(\d+)/.exec(response.headers.get("server-timing") ?? "")?.[1] ?? 0);
+      atProvider = response.status === 429 ? 0 : spent;
+      add("draw", Math.max(0, atProvider - download)); if (download) add("download", download);
       if (response.ok) return { bytes: new Uint8Array(await response.arrayBuffer()), type: response.headers.get("content-type") ?? "image/png" };
       const failure = await response.json().catch(() => ({})) as { error?: string; code?: string; networkCode?: string; upstreamStatus?: number };
       if (response.status === 429 && failure.code && RETRYABLE.has(failure.code)) { this.stage(job, "queued"); throw new BusyError(failure.error ?? "", "QUEUE_TIMEOUT", 0); }
       throw new JobError(failure.error || "Chưa tạo được chân dung. Hãy thử lại.", [failure.networkCode, failure.upstreamStatus && `BFL HTTP ${failure.upstreamStatus}`, failure.code].filter(Boolean).join(" · "));
-    }));
+    }).finally(() => add("queued", Math.max(0, Date.now() - asked - atProvider)));
 
     this.stage(job, "cutout");
-    const { portrait, face } = await timed("cutoutMs", async () => {
-      const { bytes } = await this.patiently(() => cutout(source.bytes, "cutout"));
-      return { portrait: bytes, face: (await this.patiently(() => cutout(bytes, "face"))).face ?? null };
+    const { bytes: portrait, face = null } = await timed("cutout", async () => {
+      const cut = await this.patiently(() => cutout(source.bytes, "cutout"));
+      // The cutout reports the face it found; ask separately only when it says nothing at all.
+      return cut.face !== undefined ? cut : { ...cut, face: (await this.patiently(() => cutout(cut.bytes, "face"))).face };
     });
     this.stage(job, "compose");
     const location = person.location!, name = person.registeredName!, agencyName = person.agencyName ?? "", agencyCode = person.agencyCode!;
-    const card = await timed("composeMs", () => composer.card({ location, name, agencyName, agencyCode, portrait, face }));
-    this.save(job, person, pose, seed, { original: { bytes: photo, type: photo[0] === 0x89 ? "image/png" : "image/jpeg" }, portraitSource: source, portraitIdentity: { bytes: identity }, portrait: { bytes: portrait }, preview: { bytes: card } });
+    const card = await timed("compose", () => composer.card({ location, name, agencyName, agencyCode, portrait, face }));
+    const saved = this.save(job, person, pose, seed, timings, { original: { bytes: photo, type: photo[0] === 0x89 ? "image/png" : "image/jpeg" }, portraitSource: source, portraitIdentity: { bytes: identity }, portrait: { bytes: portrait }, preview: { bytes: card } });
+    this.parts.onCard?.(saved);
   }
-  private save(job: Job, person: Employee, pose: GenerationPose, seed: number, images: Record<"original" | "portrait" | "portraitSource" | "portraitIdentity" | "preview", { bytes: Uint8Array; type?: string }>) {
+  private save(job: Job, person: Employee, pose: GenerationPose, seed: number, timings: Timings, images: Record<"original" | "portrait" | "portraitSource" | "portraitIdentity" | "preview", { bytes: Uint8Array; type?: string }>) {
     if (this.closed) throw new JobError(RESTARTED);
     const now = Date.now(), refs = Object.fromEntries(Object.entries(images).map(([key, image]) => [key, this.db.asset(image.bytes, image.type ?? "image/png")])) as Record<keyof typeof images, AssetRef>;
     const invitation = {
@@ -145,11 +155,12 @@ export class InvitationJobs {
       selection: { style: "photo", bodyStyle: "balanced", concept: "business", conceptDescription: "Áo thun xanh Manulife theo ảnh tham chiếu", conceptVersion: 30, outfit: "custom", pose, seed, palette: ["#00a758", "#0434e9"], model: MODELS.flux31Fast },
       rsvp: "pending", createdAt: now, updatedAt: now,
     };
-    try { storeService(this.db, "attempts/complete", { id: job.attempt.id, invitation }); }
+    try { storeService(this.db, "attempts/complete", { id: job.attempt.id, invitation, timings }); }
     catch (error) { // E.g. the employee was deleted meanwhile: do not leave their images behind.
       this.db.transaction(() => this.db.removeUnusedAssets(Object.values(refs).map(ref => ref.$asset)));
       throw error;
     }
+    return refs.preview.$asset;
   }
   /** The guest already waits in line: a full queue only means asking again a little later. */
   private async patiently<T>(work: () => Promise<T>): Promise<T> {
@@ -196,14 +207,14 @@ export function createInvitationHandler(jobs: InvitationJobs, auth?: Pick<Portal
       if (url.pathname === "/api/invitations/status" && request.method === "GET") return Response.json(jobs.status(employeeId), { headers });
       if (url.pathname !== "/api/invitations/create") throw new StoreError("Không tìm thấy dịch vụ.", 404);
       if (request.method !== "POST") throw new StoreError("Chỉ nhận yêu cầu POST.", 405);
-      const form = await readForm(request), photo = form.get("photo");
+      const arrived = Date.now(), form = await readForm(request), uploadMs = Date.now() - arrived, photo = form.get("photo");
       const parsed = JobRequestSchema.safeParse(Object.fromEntries(["requestId", "pose", "agencyName", "location"].map(key => [key, form.get(key)])));
       if (!parsed.success) throw new StoreError("Thông tin nhận thư mời chưa hợp lệ. Hãy tải lại trang.");
       if (!(photo instanceof Blob) || !photo.size) throw new StoreError("Thiếu ảnh chân dung.");
       const bytes = new Uint8Array(await photo.arrayBuffer());
       const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47, jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
       if (!png && !jpeg) throw new StoreError("Chỉ nhận ảnh JPG hoặc PNG.");
-      return Response.json(jobs.start(employeeId, parsed.data, bytes), { status: 202, headers });
+      return Response.json(jobs.start(employeeId, parsed.data, bytes, uploadMs), { status: 202, headers });
     } catch (error) {
       const known = error instanceof StoreError;
       if (!known) console.error("Invitation request failed:", error instanceof Error ? error.message : "Unknown error");

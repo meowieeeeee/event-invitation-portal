@@ -1,6 +1,6 @@
 import type { ConceptId, GenerationPose, Invite } from "../types";
 import type { EventLocation } from "../../campaign/locations";
-import type { JobStage } from "../../campaign/invitation-job";
+import type { JobStage, Timings } from "../../campaign/invitation-job";
 
 export const GENERATION_LIMIT = 5;
 /** Upper bound an admin can set, globally or per employee. */
@@ -47,6 +47,7 @@ export type GenerationAttempt = {
   /** Step that failed and a short technical reason, for the admin queue page. */
   failedStage?: JobStage;
   detail?: string;
+  timings?: Timings;
 };
 export type ImportRow = {
   row: number;

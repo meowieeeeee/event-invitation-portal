@@ -7,12 +7,14 @@ import { GENERATION_LEASE_MS, MAX_GENERATION_LIMIT, type Employee, type Generati
 import { publishReady } from "../src/activate/publication.ts";
 import { enqueueLedState, advanceLedState, LED_QUEUE_DELAY } from "../src/activate/led-state.ts";
 import { normalizeLocation } from "../src/campaign/locations.ts";
-import { JOB_STAGES } from "../src/campaign/invitation-job.ts";
+import { JOB_STAGES, TimingsSchema } from "../src/campaign/invitation-job.ts";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION } from "../src/campaign/layout.ts";
 import { LIMIT_SETTING, defaultLimit, limitOf, withLimit } from "./generation-limit.ts";
 
 const codeOf = (value: string) => value.normalize("NFKC").trim().toLocaleUpperCase("vi");
 const validate = (code: string, name: string) => !code || !/^[\p{L}\p{N}_.-]{1,64}$/u.test(code) || !name || name.length > 160;
+/** Only known steps with sane numbers are kept. */
+const timingsOf = (value: unknown) => { const parsed = TimingsSchema.safeParse(value); return parsed.success ? { timings: parsed.data } : {}; };
 const fail = (message: string, status = 400): never => { throw new StoreError(message, status); };
 
 export function storeService(db: SqliteStore, operation: string, args: any = {}, testMode = false): any {
@@ -116,7 +118,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
           const person = get("employees", attempt.employeeId), now = Date.now();
           if (person) put("employees", { ...person, pending: Math.max(0, person.pending - 1), updatedAt: now });
           put("attempts", { ...attempt, status: "failed", error: String(args.error).slice(0,500), finishedAt: now,
-            ...(JOB_STAGES.includes(args.stage) ? { failedStage: args.stage } : {}), ...(typeof args.detail === "string" && args.detail ? { detail: args.detail.slice(0,100) } : {}) });
+            ...(JOB_STAGES.includes(args.stage) ? { failedStage: args.stage } : {}), ...(typeof args.detail === "string" && args.detail ? { detail: args.detail.slice(0,100) } : {}), ...timingsOf(args.timings) });
         }
         return;
       }
@@ -136,7 +138,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
         }
         put("invitations", image.campaign ? { ...publishReady(image), rsvp: person.rsvp } : { ...image, issued: undefined, rsvp: "pending" });
         put("employees", { ...person, generated: person.generated + 1, pending: Math.max(0, person.pending - 1), ...(image.campaign ? { selectedId: image.id, receivedAt: now } : {}), updatedAt: now });
-        put("attempts", { ...attempt, status: "succeeded", finishedAt: now }); return;
+        put("attempts", { ...attempt, status: "succeeded", finishedAt: now, ...timingsOf(args.timings) }); return;
       }
       case "settings/generation-limit": {
         const limit = Number(args.limit);
