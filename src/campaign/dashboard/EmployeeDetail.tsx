@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { portal } from "../api";
+import { GUEST_TYPES } from "../guest-type";
 import { LOCATIONS } from "../locations";
 import { SavedImagePreview } from "../../activate/ImagePreview";
 import type { Employee } from "../../activate/employees/types";
@@ -24,6 +25,7 @@ export function EmployeeDetail({ employee, defaultLimit, onLimit, onClose }: Emp
       <div><dt>Thư mời</dt><dd>{employee.receivedAt ? `Đã nhận lúc ${formatTime(employee.receivedAt)}` : "Chưa nhận"}</dd></div>
       <div><dt>Địa điểm</dt><dd>{employee.location ? LOCATIONS[employee.location].label : "Chưa có"}</dd></div>
       <div><dt>Đại lý</dt><dd>{employee.agencyName || "—"}{employee.agencyCode && <small>{employee.agencyCode}</small>}</dd></div>
+      {employee.guestType && <div><dt>Loại khách</dt><dd>{GUEST_TYPES[employee.guestType].label}</dd></div>}
       <div><dt>Ảnh đã tạo</dt><dd>{employee.generated}/{limit}</dd></div>
     </dl>
     <div className="dashboard-limit dashboard-limit-detail">

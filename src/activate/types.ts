@@ -1,3 +1,4 @@
+import type { GuestType } from "../campaign/guest-type";
 export const CAMPAIGN = {
   id: "manulife-activate-next-2026",
   title: "THƯ MỜI",
@@ -108,7 +109,7 @@ export type Issued = {
   revision: number;
 };
 export type Invite = {
-  campaign?: { location: "dalat" | "halong"; agencyCode: string; version: number };
+  campaign?: { location: "dalat" | "halong"; agencyCode: string; guestType?: GuestType; version: number };
   backgroundRevision?: string;
   employeeId?: string;
   branding?: Branding;

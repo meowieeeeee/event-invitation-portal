@@ -40,10 +40,10 @@ export function summarize(employees: readonly Employee[]): DirectorySummary {
 }
 
 export type ImportCheck = "error" | "ready" | "fills" | "exists";
-/** An existing code is still sent when the file fills profile fields it lacks (agency, location). */
+/** An existing code is still sent when the file fills profile fields it lacks (agency, location, guest type). */
 export function checkImportRow(row: ImportRow, person: Employee | undefined): ImportCheck {
   if (row.error) return "error";
   if (!person) return "ready";
-  const fills = (!person.agencyName && !!row.agencyName) || (!person.agencyCode && !!row.agencyCode) || (!person.location && !!row.location);
+  const fills = (!person.agencyName && !!row.agencyName) || (!person.agencyCode && !!row.agencyCode) || (!person.location && !!row.location) || (!person.guestType && !!row.guestType);
   return fills ? "fills" : "exists";
 }

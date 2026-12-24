@@ -1,4 +1,5 @@
 import { Search, Trash2 } from "lucide-react";
+import { GUEST_TYPES } from "../guest-type";
 import { LOCATIONS } from "../locations";
 import type { Employee } from "../../activate/employees/types";
 import { NO_FILTERS, PAGE_SIZE, STAGE_LABELS, stageOf, type DirectoryFilters, type LocationFilter, type StatusFilter } from "./directory";
@@ -11,6 +12,7 @@ function StageText({ person }: { person: Employee }) {
 }
 const LocationText = ({ person }: { person: Employee }) => person.location ? <>{LOCATIONS[person.location].label}</> : <span className="dashboard-missing">Chưa có</span>;
 const AgencyText = ({ person }: { person: Employee }) => <>{person.agencyName || "—"}{person.agencyCode && <small>{person.agencyCode}</small>}</>;
+const CodeText = ({ person }: { person: Employee }) => <small>{person.code}{person.guestType && ` · ${GUEST_TYPES[person.guestType].label}`}</small>;
 
 const DeleteButton = ({ person, onDelete }: { person: Employee; onDelete: (person: Employee) => void }) =>
   <button type="button" className="dashboard-text dashboard-remove" aria-label={`Xóa ${person.name}`} onClick={() => onDelete(person)}><Trash2 size={16} aria-hidden="true" />Xóa</button>;
@@ -40,7 +42,7 @@ export function EmployeeDirectory({ loaded, total, visible, defaultLimit, filter
       <div className="dashboard-table-scroll"><table className="campaign-employee-table">
         <thead><tr><th>Nhân viên</th><th>Đại lý</th><th>Địa điểm</th><th>Thư mời</th><th>Ảnh đã tạo / tối đa</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
         <tbody>{rows.map(person => <tr key={person.id}>
-          <td><strong>{person.name}</strong><small>{person.code}</small></td>
+          <td><strong>{person.name}</strong><CodeText person={person} /></td>
           <td className="dashboard-agency"><AgencyText person={person} /></td>
           <td><LocationText person={person} /></td>
           <td><StageText person={person} /></td>
@@ -50,7 +52,7 @@ export function EmployeeDirectory({ loaded, total, visible, defaultLimit, filter
       </table></div>
       {/* Mobile: one entry per employee instead of a wide table. */}
       <ul className="dashboard-cards">{rows.map(person => <li key={person.id}>
-        <div className="dashboard-card-top"><div><strong>{person.name}</strong><small>{person.code}</small></div><StageText person={person} /></div>
+        <div className="dashboard-card-top"><div><strong>{person.name}</strong><CodeText person={person} /></div><StageText person={person} /></div>
         <p className="dashboard-card-facts"><span><LocationText person={person} /></span><span><AgencyText person={person} /></span></p>
         <div className="dashboard-card-actions"><LimitCell person={person} defaultLimit={defaultLimit} onChange={limit => onEmployeeLimit(person, limit)} /><div className="dashboard-row-actions"><button type="button" className="dashboard-text" onClick={() => onDetail(person.id)}>Xem chi tiết</button><DeleteButton person={person} onDelete={onDelete} /></div></div>
       </li>)}</ul>

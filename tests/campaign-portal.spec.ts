@@ -57,7 +57,7 @@ test("Đăng nhập dashboard, import hai cột, lọc theo địa điểm và t
   await page.getByRole("button", { name: "Tải file mẫu (5 người)" }).click();
   const template = new ExcelJS.Workbook();
   await template.xlsx.load(await readFile((await (await templateDownload).path())!));
-  expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten", "khu_vuc", "dia_diem"]);
+  expect(template.worksheets[0].getRow(1).values).toEqual([undefined, "ma_nhan_vien", "ho_ten", "khu_vuc", "dia_diem", "vip"]);
   await importSample(page); await capture(page, "dashboard-desktop");
   const rows = page.locator(".campaign-employee-table tbody tr"), place = page.getByLabel("Lọc địa điểm", { exact: true });
   await place.selectOption("dalat"); await expect(rows).toHaveCount(0);

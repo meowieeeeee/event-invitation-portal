@@ -1,6 +1,7 @@
 import { PORTRAIT_MATTE_VERSION } from "../activate/design";
 import { cutoutGeneratedPortrait } from "../activate/portrait-cutout";
 import type { EventLocation } from "./locations";
+import { printedAgency } from "./guest-type";
 import { rawDataCall, recordCall, retryConnection } from "../activate/data-client";
 import { toCard, toThumbnail, type FinishedInvitation, type InvitationCard, type InvitationThumbnail } from "./saved-card";
 import type { DashboardSnapshot, Employee, EmployeeImport, EmployeeInvitation, GenerationAttempt, ImportRow } from "../activate/employees/types";
@@ -32,7 +33,7 @@ async function invitation(id: string) {
   if (!repairs.has(key)) repairs.set(key, (async () => {
     const repairMatte = needsMatteRepair(record);
     const portrait = repairMatte ? await cutoutGeneratedPortrait(record.portraitSource!) : record.portrait!;
-    const { card } = await composeInvitation({ location: record.campaign!.location, name: record.name, agencyName: record.agency, agencyCode: record.campaign!.agencyCode, portrait });
+    const { card } = await composeInvitation({ location: record.campaign!.location, name: record.name, ...printedAgency(record.campaign!.guestType, record.agency, record.campaign!.agencyCode), portrait });
     const result = await rawDataCall<{ record: EmployeeInvitation }>("campaign/recompose", { id, version: record._version, compositionVersion: CAMPAIGN_COMPOSITION_VERSION, card, ...(repairMatte ? { portrait, matteVersion: PORTRAIT_MATTE_VERSION } : {}) });
     return result.record;
   })().catch(() => record).finally(() => repairs.delete(key)));

@@ -6,6 +6,7 @@ import { PORTRAIT_MATTE_VERSION } from "../src/activate/matte-version.ts";
 import type { Employee, GenerationAttempt } from "../src/activate/employees/types.ts";
 import { JOB_STAGES, JobRequestSchema, MAX_JOB_PHOTO, type JobRequest, type JobStatus, type RunningJob, type TimingKey, type Timings } from "../src/campaign/invitation-job.ts";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION } from "../src/campaign/layout.ts";
+import { printedAgency } from "../src/campaign/guest-type.ts";
 import { eventPortraitPrompt } from "../src/campaign/prompt.ts";
 import { BusyError } from "./concurrency.ts";
 import type { Composer } from "./composer.ts";
@@ -140,8 +141,8 @@ export class InvitationJobs {
       return cut.face !== undefined ? cut : { ...cut, face: (await this.patiently(() => cutout(cut.bytes, "face"))).face };
     });
     this.stage(job, "compose");
-    const location = person.location!, name = person.registeredName!, agencyName = person.agencyName ?? "", agencyCode = person.agencyCode!;
-    const card = await timed("compose", () => composer.card({ location, name, agencyName, agencyCode, portrait, face }));
+    const location = person.location!, name = person.registeredName!, agency = printedAgency(person.guestType, person.agencyName ?? "", person.agencyCode!);
+    const card = await timed("compose", () => composer.card({ location, name, ...agency, portrait, face }));
     const saved = this.save(job, person, pose, seed, timings, { original: { bytes: photo, type: photo[0] === 0x89 ? "image/png" : "image/jpeg" }, portraitSource: source, portraitIdentity: { bytes: identity }, portrait: { bytes: portrait }, preview: { bytes: card } });
     this.parts.onCard?.(saved);
   }
@@ -150,7 +151,7 @@ export class InvitationJobs {
     const now = Date.now(), refs = Object.fromEntries(Object.entries(images).map(([key, image]) => [key, this.db.asset(image.bytes, image.type ?? "image/png")])) as Record<keyof typeof images, AssetRef>;
     const invitation = {
       id: job.attempt.invitationId, employeeId: person.id, eventId: CAMPAIGN.id, code: randomUUID(), name: person.registeredName!, agency: person.agencyName ?? "",
-      campaign: { location: person.location!, agencyCode: person.agencyCode!, version: CAMPAIGN_COMPOSITION_VERSION }, ...refs,
+      campaign: { location: person.location!, agencyCode: person.agencyCode!, ...(person.guestType ? { guestType: person.guestType } : {}), version: CAMPAIGN_COMPOSITION_VERSION }, ...refs,
       portraitMatteVersion: PORTRAIT_MATTE_VERSION, sourceVersion: 1, portraitVersion: 1, revision: 1, layoutVersion: CAMPAIGN_LAYOUT_VERSION,
       selection: { style: "photo", bodyStyle: "balanced", concept: "business", conceptDescription: "Áo thun xanh Manulife theo ảnh tham chiếu", conceptVersion: 30, outfit: "custom", pose, seed, palette: ["#00a758", "#0434e9"], model: MODELS.flux31Fast },
       rsvp: "pending", createdAt: now, updatedAt: now,

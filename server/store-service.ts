@@ -7,6 +7,7 @@ import { GENERATION_LEASE_MS, MAX_GENERATION_LIMIT, type Employee, type Generati
 import { publishReady } from "../src/activate/publication.ts";
 import { enqueueLedState, advanceLedState, LED_QUEUE_DELAY } from "../src/activate/led-state.ts";
 import { normalizeLocation } from "../src/campaign/locations.ts";
+import { normalizeGuestType } from "../src/campaign/guest-type.ts";
 import { JOB_STAGES, TimingsSchema } from "../src/campaign/invitation-job.ts";
 import { CAMPAIGN_COMPOSITION_VERSION, CAMPAIGN_LAYOUT_VERSION } from "../src/campaign/layout.ts";
 import { LIMIT_SETTING, defaultLimit, limitOf, withLimit } from "./generation-limit.ts";
@@ -57,14 +58,16 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
           const code = codeOf(String(row.code ?? "")), name = String(row.name ?? "").trim();
           const location = normalizeLocation(row.location);
           const agencyName = String(row.agencyName ?? "").trim(), agencyCode = code; // ma_dai_ly merged into ma_nhan_vien
+          const guestType = normalizeGuestType(row.guestType);
           const badAgency = agencyName.length > 120 || agencyCode.length > 64 || /[\r\n\x00-\x1f]/.test(agencyName + agencyCode);
-          if (row.error || validate(code, name) || badAgency || ((args.requireLocation || row.location !== undefined) && !location)) { summary.invalid++; continue; }
+          if (row.error || validate(code, name) || badAgency || (row.guestType && !guestType) || ((args.requireLocation || row.location !== undefined) && !location)) { summary.invalid++; continue; }
           const existing = db.all<Employee>("employees", "AND event_id=? AND code=?", [CAMPAIGN.id, code])[0];
           if (existing) {
             // Only fill profile fields that are still empty; never overwrite what is stored.
             const filled: Partial<Employee> = {
               ...(!existing.location && location ? { location } : {}),
               ...(!existing.agencyName && agencyName ? { agencyName } : {}),
+              ...(!existing.guestType && guestType ? { guestType } : {}),
               ...(existing.agencyCode !== agencyCode ? { agencyCode } : {}),
             };
             if (Object.keys(filled).length) { put("employees", { ...existing, ...filled, updatedAt: Date.now() }); summary.updatedLocations++; }
@@ -72,7 +75,7 @@ export function storeService(db: SqliteStore, operation: string, args: any = {},
             continue;
           }
           const now = Date.now();
-          put("employees", { id: randomUUID(), eventId: CAMPAIGN.id, code, name, location, ...(agencyName ? { agencyName } : {}), ...(agencyCode ? { agencyCode } : {}), generated: 0, pending: 0, rsvp: "pending", createdAt: now, updatedAt: now });
+          put("employees", { id: randomUUID(), eventId: CAMPAIGN.id, code, name, location, ...(agencyName ? { agencyName } : {}), ...(agencyCode ? { agencyCode } : {}), ...(guestType ? { guestType } : {}), generated: 0, pending: 0, rsvp: "pending", createdAt: now, updatedAt: now });
           summary.inserted++;
         }
         put("imports", summary); return summary;

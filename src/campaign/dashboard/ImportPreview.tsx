@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { GUEST_TYPES } from "../guest-type";
 import { LOCATIONS } from "../locations";
 import type { Employee, ImportRow } from "../../activate/employees/types";
 import { checkImportRow, type ImportCheck } from "./directory";
@@ -27,9 +28,9 @@ export function ImportPreview({ rows, filename, existing, busy, onImport, onClos
       <button type="button" className="dashboard-icon" aria-label="Đóng xem trước" disabled={busy} onClick={onClose}><X size={20} /></button>
     </div>
     <div className="dashboard-table-scroll"><table>
-      <thead><tr><th>Mã đại lý</th><th>Họ tên</th><th>Đại lý</th><th>Địa điểm</th><th>Kiểm tra</th></tr></thead>
+      <thead><tr><th>Mã đại lý</th><th>Họ tên</th><th>Đại lý</th><th>Địa điểm</th><th>VIP</th><th>Kiểm tra</th></tr></thead>
       <tbody>{checked.slice(0, PREVIEW_ROWS).map(({ row, check }) => <tr key={row.row}>
-        <td>{row.code || "—"}</td><td>{row.name || "—"}</td><td>{row.agencyName || "—"}{row.agencyCode && <small>{row.agencyCode}</small>}</td><td>{row.location ? LOCATIONS[row.location].label : "—"}</td>
+        <td>{row.code || "—"}</td><td>{row.name || "—"}</td><td>{row.agencyName || "—"}{row.agencyCode && <small>{row.agencyCode}</small>}</td><td>{row.location ? LOCATIONS[row.location].label : "—"}</td><td>{row.guestType ? GUEST_TYPES[row.guestType].label : "—"}</td>
         <td className={check === "error" ? "dashboard-invalid" : ""}>{check === "error" ? row.error : CHECK_TEXT[check]}</td>
       </tr>)}</tbody>
     </table></div>

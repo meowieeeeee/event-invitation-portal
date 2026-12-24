@@ -42,6 +42,24 @@ test("Tạo trọn thư mời trên máy chủ; gửi trùng không tạo hai l�
     expect(saved.issued.card).toEqual(saved.preview);
   } finally { s.done(); }
 });
+test("Cột VIP: VIP ẩn khu vực và mã, KHACHMOI chỉ ẩn mã, để trống thì in đủ", async () => {
+  const printed: unknown[] = [];
+  const s = setup({ composer: { card: async ({ agencyName, agencyCode }) => { printed.push([agencyName, agencyCode]); return png; }, referencesFor: async () => ({ shirt: png, pose: png, hand: png }) } });
+  try {
+    const add = (rows: object[]) => storeService(s.db, "employees/import", { rows, filename: "vip.xlsx" });
+    expect(add([{ code: "V1", name: "Khách V", agencyName: "Huế", guestType: "vip" }, { code: "K1", name: "Khách K", agencyName: "Huế", guestType: "KHACHMOI" }, { code: "X1", name: "Sai", guestType: "VIPP" }])).toMatchObject({ inserted: 2, invalid: 1 });
+    // Re-importing fills the column for people already in the list, and never replaces a stored value.
+    expect(add([{ code: "A1", name: "Nguyễn Văn A", guestType: "vip" }, { code: "V1", name: "Khách V", guestType: "khachmoi" }])).toMatchObject({ updatedLocations: 1, skipped: 1 });
+    const expected = { V1: ["", ""], K1: ["Huế", ""], A1: ["", ""], B2: ["HCMC", "B2"] };
+    for (const [code, text] of Object.entries(expected)) {
+      const { id } = storeService(s.db, "employees/find", { code });
+      s.jobs.start(id, request(), png); await s.settled(id);
+      expect(s.jobs.status(id).state).toBe("done"); expect(printed.pop(), code).toEqual(text);
+      const person = s.person(id);
+      expect(storeService(s.db, "invitations/get", { id: person.selectedId }).campaign.guestType).toBe(person.guestType);
+    }
+  } finally { s.done(); }
+});
 test("Lỗi thì hoàn lượt và nói rõ lý do", async () => {
   const cases = [
     [{ cutout: async () => ({ bytes: png, elapsedMs: 1, face: null, count: 2 }) }, "nhiều khuôn mặt"],

@@ -1,5 +1,6 @@
 import type { ConceptId, GenerationPose, Invite } from "../types";
 import type { EventLocation } from "../../campaign/locations";
+import type { GuestType } from "../../campaign/guest-type";
 import type { JobStage, Timings } from "../../campaign/invitation-job";
 
 export const GENERATION_LIMIT = 5;
@@ -21,6 +22,8 @@ export type Employee = {
   registeredName?: string;
   agencyName?: string;
   agencyCode?: string;
+  /** `vip` column: decides what the card prints. Absent = regular employee. */
+  guestType?: GuestType;
   receivedAt?: number;
   generated: number;
   pending: number;
@@ -57,6 +60,7 @@ export type ImportRow = {
   agencyName?: string;
   agencyCode?: string;
   location?: EventLocation;
+  guestType?: GuestType;
   error?: string;
 };
 export type EmployeeImport = {

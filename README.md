@@ -57,6 +57,8 @@ Trang nhân viên không có liên kết quản trị; truy cập `/dashboard` t
 
 Excel cần hai cột `ma_nhan_vien`, `ho_ten`; hỗ trợ tiêu đề tiếng Việt tương ứng. Mẫu có ML001–ML005. File tối đa 5 MB và 10.000 dòng; giữ mã dạng Text để bảo toàn số 0 đầu.
 
+Cột tùy chọn `vip`: `VIP` ẩn khu vực và mã nhân viên trên thiệp; `KHACHMOI` ẩn mã nhân viên, vẫn in khu vực; để trống thì in đủ. Import lại file có cột này sẽ bổ sung cho người chưa có giá trị; thiệp đã tạo trước đó giữ nguyên cho đến khi tạo lại.
+
 Mã nhân viên dùng đăng nhập, độc lập với mã đại lý nhập trên form. Nhân viên chọn Đà Lạt/Hạ Long trên form nhận thư mời. Import lại không ghi đè ảnh/lượt/thông tin đã đăng ký.
 
 1. Nhân viên điền tên, tên đại lý, mã đại lý và upload JPG/PNG tối đa 15 MB, 40 megapixel.
