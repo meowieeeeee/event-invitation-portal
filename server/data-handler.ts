@@ -1,5 +1,5 @@
 import type { Plugin, PreviewServer, ViteDevServer } from "vite";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
 import { createReadStream } from "node:fs";
 import { SqliteStore, StoreError } from "./sqlite-store.ts";
 import { storeService } from "./store-service.ts";
@@ -184,7 +184,8 @@ export function dataProxy(path: string, testMode = false, credentials?: PortalCr
         const response = await getHandler()(request);
         res.statusCode = response.status;
         response.headers.forEach((value, key) => res.setHeader(key, value));
-        if (response.body) Readable.fromWeb(response.body as import("node:stream/web").ReadableStream).pipe(res);
+        // pipeline (not pipe) closes the image file when the guest disconnects mid-download.
+        if (response.body) pipeline(Readable.fromWeb(response.body as import("node:stream/web").ReadableStream), res, () => {});
         else res.end();
       } catch {
         if (!res.headersSent) { res.statusCode = 500; res.setHeader("Content-Type", "application/json"); }

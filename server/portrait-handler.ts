@@ -3,6 +3,7 @@ import type { Plugin } from "vite";
 import { MODELS } from "../src/activate/types.ts";
 import { BusyError, Limiter, type LimiterOptions } from "./concurrency.ts";
 import { requestOrigin } from "./request-url.ts";
+import { proxySafeStatus } from "./proxy-status.ts";
 import { registerQueue } from "./queue-registry.ts";
 import { JOB_ID, JOB_RESULT_HEADER, PortraitJobs, pendingJob } from "./portrait-jobs.ts";
 
@@ -385,7 +386,7 @@ export function portraitProxy(defaults: PortraitDefaults = {}, options: Portrait
         response = json("Không kết nối được dịch vụ tạo chân dung.", 502);
       }
       if (!response.headers.has(JOB_RESULT_HEADER) && response.status !== 202) response.headers.set(JOB_RESULT_HEADER, "done");
-      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.writeHead(proxySafeStatus(response.status), Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     });
   };

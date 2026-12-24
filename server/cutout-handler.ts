@@ -4,6 +4,7 @@ import type { Plugin, PreviewServer, ViteDevServer } from "vite";
 import { CutoutError, CutoutPool, type Cutout, type CutoutPoolOptions } from "./cutout-worker.ts";
 import { BusyError } from "./concurrency.ts";
 import { requestOrigin } from "./request-url.ts";
+import { proxySafeStatus } from "./proxy-status.ts";
 import { registerQueue } from "./queue-registry.ts";
 
 export function createCutoutHandler(run: (bytes: Uint8Array) => Promise<Cutout>, ready?: () => Promise<void>, analyze?: (bytes: Uint8Array) => Promise<Cutout>) {
@@ -61,7 +62,7 @@ export function cutoutProxy(root: string, python?: string, options: CutoutPoolOp
         const request = new Request(new URL(req.url ?? "/", requestOrigin(req)), { method: req.method, headers,
           ...(!["GET","HEAD"].includes(req.method ?? "GET") ? { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: "half" } : {}) } as RequestInit);
         const response = await handle(request);
-        res.statusCode = response.status; response.headers.forEach((value,key) => res.setHeader(key,value));
+        res.statusCode = proxySafeStatus(response.status); response.headers.forEach((value,key) => res.setHeader(key,value));
         if (response.body) Readable.fromWeb(response.body as import("node:stream/web").ReadableStream).pipe(res); else res.end();
       } catch { res.statusCode = 503; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ error: "Không kết nối được bộ tách nền local.", code: "PORTRAIT_CUTOUT_FAILED" })); }
     });
