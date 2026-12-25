@@ -87,12 +87,14 @@ test("Dashboard: nút xóa đứng sau Xem chi tiết; import và xóa đều h�
   await page.goto("/dashboard");
   await page.getByLabel("Tài khoản", { exact: true }).fill("manulife"); await page.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await page.getByRole("link", { name: "Quản lý dữ liệu", exact: true }).click();
   await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles("docs/templates/mau-nhan-vien.xlsx");
   // Import asks for the same second-level password; a wrong one keeps the preview open.
   const importButton = page.getByRole("button", { name: "Import 5 nhân viên", exact: true }), preview = page.getByRole("region", { name: "Xem trước danh sách" });
   await expect(importButton).toBeDisabled(); await preview.getByLabel("Mật khẩu cấp 2").fill("Manulife1"); await importButton.click();
   await expect(preview.getByRole("alert")).toContainText("chưa đúng"); await expect(preview.getByLabel("Mật khẩu cấp 2")).toBeFocused();
   await preview.getByLabel("Mật khẩu cấp 2").fill("test-level-2"); await importButton.click(); await expect(preview).toHaveCount(0);
+  await page.getByRole("link", { name: "Quản lý thư mời", exact: true }).click();
   const rows = page.locator(".campaign-employee-table tbody tr"), target = rows.filter({ hasText: "ML005" });
   await expect(rows).toHaveCount(5); await expect(target.getByRole("button").last()).toHaveText("Xóa");
   await target.getByRole("button", { name: /^Xóa / }).click();
@@ -130,20 +132,23 @@ test("Dashboard: nút xóa toàn bộ dữ liệu hỏi mật khẩu cấp 2, sa
   await page.goto("/dashboard");
   await page.getByLabel("Tài khoản", { exact: true }).fill("manulife"); await page.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  const open = page.getByRole("button", { name: "Xóa toàn bộ dữ liệu", exact: true }), rows = page.locator(".campaign-employee-table tbody tr"), dialog = page.getByRole("dialog");
+  await page.getByRole("link", { name: "Quản lý dữ liệu", exact: true }).click();
+  const open = page.getByRole("button", { name: "Xóa toàn bộ dữ liệu", exact: true }), dialog = page.getByRole("dialog");
   await expect(open).toBeDisabled();
   const importSample = async () => {
     await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles("docs/templates/mau-nhan-vien.xlsx");
-    await page.getByLabel("Mật khẩu cấp 2", { exact: true }).fill("test-level-2"); await page.getByRole("button", { name: "Import 5 nhân viên", exact: true }).click(); await expect(rows).toHaveCount(5);
+    await page.getByLabel("Mật khẩu cấp 2", { exact: true }).fill("test-level-2"); await page.getByRole("button", { name: "Import 5 nhân viên", exact: true }).click(); await expect(page.getByText(/^Đã import 5 nhân viên/)).toBeVisible();
   };
   await importSample(); await open.click();
   const password = dialog.getByLabel("Mật khẩu cấp 2"), confirm = dialog.getByRole("button", { name: "Xóa toàn bộ", exact: true });
   await expect(dialog).toContainText("5 nhân viên"); await expect(password).toBeFocused(); await expect(confirm).toBeDisabled();
-  await dialog.getByRole("button", { name: "Hủy", exact: true }).click(); await expect(dialog).toHaveCount(0); await expect(rows).toHaveCount(5);
+  await dialog.getByRole("button", { name: "Hủy", exact: true }).click(); await expect(dialog).toHaveCount(0);
   await open.click(); await password.fill("Manulife1"); await confirm.click();
-  await expect(dialog.getByRole("alert")).toContainText("chưa đúng"); await expect(rows).toHaveCount(5);
+  await expect(dialog.getByRole("alert")).toContainText("chưa đúng");
   await password.fill("test-level-2"); await confirm.click();
-  await expect(dialog).toHaveCount(0); await expect(rows).toHaveCount(0); await expect(page.getByText("Đã xóa toàn bộ dữ liệu: 5 nhân viên và 0 ảnh.", { exact: true })).toBeVisible();
-  await page.reload(); await expect(page.getByRole("heading", { name: "Danh sách đang trống" })).toBeVisible(); await expect(open).toBeDisabled();
+  await expect(dialog).toHaveCount(0); await expect(page.getByText("Đã xóa toàn bộ dữ liệu: 5 nhân viên và 0 ảnh.", { exact: true })).toBeVisible();
+  await page.reload(); await expect(open).toBeDisabled();
+  await page.getByRole("link", { name: "Quản lý thư mời", exact: true }).click(); await expect(page.getByRole("heading", { name: "Danh sách đang trống" })).toBeVisible();
+  await page.getByRole("link", { name: "Quản lý dữ liệu", exact: true }).click();
   await importSample();
 });

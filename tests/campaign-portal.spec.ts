@@ -30,9 +30,12 @@ async function admin(page: Page) {
   await expect(page.getByRole("heading", { name: "Quản lý thư mời", exact: true })).toBeVisible();
 }
 async function importSample(page: Page) {
+  await page.getByRole("link", { name: "Quản lý dữ liệu", exact: true }).click();
   await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles("docs/templates/mau-nhan-vien.xlsx");
   await page.getByLabel("Mật khẩu cấp 2", { exact: true }).fill("test-level-2");
   await page.getByRole("button", { name: "Import 5 nhân viên", exact: true }).click();
+  await expect(page.getByText(/^Đã import 5 nhân viên/)).toBeVisible();
+  await page.getByRole("link", { name: "Quản lý thư mời", exact: true }).click();
   await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(5);
 }
 async function employee(page: Page, code: string) {
@@ -53,6 +56,7 @@ test("Đăng nhập dashboard, import hai cột, lọc theo địa điểm và t
   await expect(page.getByRole("alert")).toContainText("chưa đúng");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("Manulife1");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await page.getByRole("link", { name: "Quản lý dữ liệu", exact: true }).click(); await expect(page.getByRole("heading", { name: "Quản lý dữ liệu", exact: true })).toBeVisible();
   const templateDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Tải file mẫu (5 người)" }).click();
   const template = new ExcelJS.Workbook();
@@ -72,11 +76,13 @@ test("Đăng nhập dashboard, import hai cột, lọc theo địa điểm và t
   await page.getByLabel("Tìm nhân viên", { exact: true }).fill("");
   await page.reload(); await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(5);
   for (const width of [390, 320]) { await page.setViewportSize({ width, height: 844 }); await capture(page, `dashboard-${width}`); }
+  await page.getByRole("link", { name: "Quản lý dữ liệu", exact: true }).click(); await capture(page, "dashboard-data-320");
   const wb = new ExcelJS.Workbook(), sheet = wb.addWorksheet("Nhan vien");
   sheet.addRow(["ma_nhan_vien", "ho_ten"]); sheet.addRow(["BAD001", ""]);
   await page.getByLabel("Chọn file Excel", { exact: true }).setInputFiles({ name: "thieu-ten.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(await wb.xlsx.writeBuffer()) });
   await expect(page.locator(".dashboard-invalid")).toContainText("Họ tên");
   await expect(page.getByRole("button", { name: "Import 0 nhân viên", exact: true })).toBeDisabled();
+  await page.getByRole("link", { name: "Quản lý thư mời", exact: true }).click();
   await expect(page.locator(".campaign-employee-table tbody tr")).toHaveCount(5);
 });
 

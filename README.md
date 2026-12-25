@@ -49,7 +49,9 @@ Tài khoản trên là cấu hình demo. Đặt mật khẩu riêng khi triển 
 | Route | Chức năng |
 | --- | --- |
 | `/`, `/nhan-thu-moi` | Nhân viên đăng nhập, upload ảnh, nhận thư mời, xem/chọn/tải các ảnh đã tạo |
-| `/dashboard` | Quản trị đăng nhập, import Excel, tìm/lọc nhân viên, xem ảnh và trạng thái nhận, xuất báo cáo |
+| `/dashboard` | Quản trị đăng nhập, tìm/lọc nhân viên, xem ảnh và trạng thái nhận, xuất báo cáo |
+| `/dashboard/hang-cho` | Theo dõi hàng chờ và từng lượt tạo ảnh |
+| `/dashboard/du-lieu` | Import Excel, tải file mẫu, xem lịch sử import, xóa toàn bộ dữ liệu |
 
 Trang nhân viên không có liên kết quản trị; truy cập `/dashboard` trực tiếp. `/admin/*`, `/join`, `/employee/*` chuyển sang các màn hình hiện tại. Source và route demo/LED cũ vẫn còn để tương thích; chúng chưa được loại khỏi ứng dụng. Khi đưa lên production cần xử lý các route cũ theo tài liệu deploy.
 
@@ -99,7 +101,7 @@ npm run reset:data -- --yes
 npm run dev -- --port 5173 --strictPort
 ```
 
-Trên dashboard, nút **Xóa toàn bộ dữ liệu** (cần mật khẩu cấp 2) xóa mọi nhân viên, thư mời, ảnh, lượt tạo và lịch sử import, giữ cài đặt sự kiện. Lệnh reset xóa cả cài đặt.
+Trên dashboard, tab **Quản lý dữ liệu**, nút **Xóa toàn bộ dữ liệu** (cần mật khẩu cấp 2) xóa mọi nhân viên, thư mời, ảnh, lượt tạo và lịch sử import, giữ cài đặt sự kiện. Lệnh reset xóa cả cài đặt.
 
 Lệnh reset đọc `EVENT_PORTAL_DB_PATH` từ môi trường hoặc `.env.local`; xóa toàn bộ nhân viên, ảnh, lượt tạo, cấu hình, import và lịch sử migration; giữ schema, checkpoint WAL và VACUUM để thu hồi dung lượng. Đây là thao tác xóa dữ liệu. Đăng nhập lại và import Excel sau khi reset. Lệnh không đụng tới env, asset, thư viện/model hoặc IndexedDB cũ trong trình duyệt.
 

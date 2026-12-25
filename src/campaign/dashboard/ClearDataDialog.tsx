@@ -8,6 +8,6 @@ export function ClearDataDialog({ employees, onClear, onClose }: ClearDataDialog
   return <SecondPasswordDialog title="Xóa toàn bộ dữ liệu?" submitLabel="Xóa toàn bộ" onConfirm={onClear} onClose={onClose}>
     <p><strong>{employees.length} nhân viên</strong>, <strong>{images} ảnh đã tạo</strong>, toàn bộ thư mời và lịch sử import sẽ bị xóa vĩnh viễn, không khôi phục được.</p>
     {pending > 0 && <p>{pending} người đang tạo ảnh, các lượt đó sẽ bị hủy.</p>}
-    <p>Nên bấm “Xuất báo cáo” để lưu danh sách trước khi xóa.</p>
+    <p>Nên bấm “Xuất báo cáo” ở tab Quản lý thư mời để lưu danh sách trước khi xóa.</p>
   </SecondPasswordDialog>;
 }

@@ -59,7 +59,7 @@ export function EmployeeDirectory({ loaded, total, visible, defaultLimit, filter
     </>}
     {!rows.length && <div className="dashboard-empty">
       <h3>{!loaded ? "Đang tải danh sách…" : total ? "Không có ai khớp bộ lọc" : "Danh sách đang trống"}</h3>
-      {loaded && <p>{total ? "Đổi từ khóa, địa điểm hoặc trạng thái để tìm lại." : "Tải file mẫu, điền mã và họ tên rồi chọn file Excel để bắt đầu."}</p>}
+      {loaded && <p>{total ? "Đổi từ khóa, địa điểm hoặc trạng thái để tìm lại." : "Mở tab Quản lý dữ liệu để thêm nhân viên từ file Excel."}</p>}
     </div>}
     {pages > 1 && <div className="dashboard-pagination"><span>Trang {currentPage + 1}/{pages}</span><div><button type="button" disabled={!currentPage} onClick={() => onPage(currentPage - 1)}>Trước</button><button type="button" disabled={currentPage >= pages - 1} onClick={() => onPage(currentPage + 1)}>Sau</button></div></div>}
   </section>;

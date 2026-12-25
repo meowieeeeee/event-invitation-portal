@@ -13,7 +13,7 @@ type ImportPreviewProps = { rows: readonly ImportRow[]; filename: string; existi
 export function ImportPreview({ rows, filename, existing, busy, onImport, onClose }: ImportPreviewProps) {
   const section = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState(""), [error, setError] = useState("");
-  // The file button is in the page header or side column; bring the result into view.
+  // The file button is above the preview; bring the result into view.
   useEffect(() => { section.current?.scrollIntoView({ block: "nearest" }); }, []);
   const checked = rows.map(row => ({ row, check: checkImportRow(row, existing.get(row.code)) }));
   const count = (...checks: ImportCheck[]) => checked.filter(item => checks.includes(item.check)).length;

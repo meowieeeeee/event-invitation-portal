@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { ExternalLink, ListOrdered, LogOut, Mail } from "lucide-react";
+import { Database, ExternalLink, ListOrdered, LogOut, Mail } from "lucide-react";
 import { CAMPAIGN_ASSETS } from "../locations";
 import { errorText } from "./format";
 
@@ -14,6 +14,7 @@ export function DashboardShell({ onLogout, children }: { onLogout: () => Promise
       <nav className="dashboard-nav" aria-label="Quản trị">
         <NavLink to="/dashboard" end><Mail size={18} aria-hidden="true" />Quản lý thư mời</NavLink>
         <NavLink to="/dashboard/hang-cho"><ListOrdered size={18} aria-hidden="true" />Quản lý hàng chờ</NavLink>
+        <NavLink to="/dashboard/du-lieu"><Database size={18} aria-hidden="true" />Quản lý dữ liệu</NavLink>
       </nav>
       <div className="dashboard-account">
         {error && <p role="alert">{error}</p>}

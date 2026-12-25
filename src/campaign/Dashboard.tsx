@@ -5,6 +5,7 @@ import { portal } from "./api";
 import { CAMPAIGN_ASSETS } from "./locations";
 import { DashboardContent } from "./dashboard/DashboardContent";
 import { DashboardShell } from "./dashboard/DashboardShell";
+import { DataPage } from "./dashboard/DataPage";
 import { QueuePage } from "./dashboard/QueuePage";
 import { errorText } from "./dashboard/format";
 import "./campaign.css";
@@ -30,6 +31,7 @@ export default function Dashboard() {
   if (authenticated) return <DashboardShell onLogout={async () => { await portal.logout("admin"); setAuthenticated(false); setPassword(""); }}><Routes>
     <Route index element={<DashboardContent />} />
     <Route path="hang-cho" element={<QueuePage />} />
+    <Route path="du-lieu" element={<DataPage />} />
     <Route path="*" element={<Navigate to="/dashboard" replace />} />
   </Routes></DashboardShell>;
   return <main className="dashboard-login dashboard-signin">
